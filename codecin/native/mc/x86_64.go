@@ -284,6 +284,9 @@ func (e *Encoder) prologue(writes []ir.DataWrite) error {
 			return err
 		}
 	} else {
+		// 入口 rsp 指向 argc/argv (Linux ABI); 先存起来, 供 arg_count / arg(i) 用。
+		e.raw(0x48, 0x89, 0xE0) // mov rax, rsp
+		e.linStoreAbsRAX(linEntrySp)
 		e.raw(0x31, 0xFF) // xor edi, edi   (addr = NULL)
 		e.raw(0xBE)
 		e.imm32(memSize) // mov esi, memSize
@@ -2200,6 +2203,20 @@ func encodeWith(p *ir.Program, e *Encoder) ([]byte, error) {
 				e.storeReg(0)
 			case 22: // ITOA
 				e.emitITOA()
+			case 93: // CPUCOUNT (Linux)
+				e.linCpuCount()
+			case 94: // ARCHNAME (Linux)
+				e.linArchName()
+			case 95: // MEMINFO (Linux)
+				e.linMemInfo()
+			case 96: // ISANDROID (Linux)
+				e.linIsAndroid()
+			case 129: // ARGC (Linux)
+				e.linArgCount()
+			case 130: // ARG (Linux)
+				e.linArgAt()
+			case 131: // READLINE (Linux)
+				e.linReadLine()
 			case 137: // ALLOCFRAME: R32 -= n; R0 = R32
 				e.loadReg(0) // rax = n
 				e.raw(0x48, 0x8B, 0x14, 0x25)
