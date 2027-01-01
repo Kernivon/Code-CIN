@@ -278,8 +278,8 @@ def _run_native(ns: argparse.Namespace, console, program_file: str,
             and target == "x86_64-windows"
             and "Windows 后端暂未实现" in (proc.stderr or "")):
         # Windows 后端的文件/网络/图形能力还没补, 退回 ELF + WSL 保证能跑。
-        import shutil as _shutil
-        if _shutil.which("wsl"):
+        from . import wsl as _wsl
+        if _wsl.available():
             console.print(Colors.colorize(
                 "该程序用到 Windows 后端尚未实现的宿主能力，改用 Linux 目标 + WSL 运行",
                 Colors.YELLOW))
@@ -298,17 +298,15 @@ def _run_native(ns: argparse.Namespace, console, program_file: str,
 
     argv = [out] + list(config.program_args)
     if os.name == "nt" and target != "x86_64-windows":
-        import shutil as _shutil
-        wsl = _shutil.which("wsl")
-        if not wsl:
+        from . import wsl as _wsl
+        wsl_prefix = _wsl.find_wsl()
+        if not wsl_prefix:
             console.print(Panel(
                 "产物是 Linux ELF，Windows 无法直接运行。\n"
                 "用 --native-out 保留产物并在 WSL/Linux 中执行，或安装 WSL。",
                 title="Run Error", border_style="red"))
             return 1
-        drive = out[0].lower()
-        wsl_path = "/mnt/" + drive + out[2:].replace("\\", "/")
-        argv = [wsl, "-e", wsl_path] + list(config.program_args)
+        argv = list(wsl_prefix) + [_wsl.to_linux_path(out)] + list(config.program_args)
     try:
         run = subprocess.run(argv)
         return int(run.returncode)

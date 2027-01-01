@@ -18,13 +18,15 @@ package mc
 
 const (
 	// 寄存器组区域的保留槽 (相对 a64Regs 的字节偏移)
-	scrArgSp   = 0x510 // Linux: 入口 sp
-	scrArgc    = 0x518 // Darwin: 入口 x0 (argc)
-	scrArgv    = 0x520 // Darwin: 入口 x1 (argv)
-	scrLineLen = 0x528
-	scrLinePos = 0x530
-	scrOutVM   = 0x538 // mem_info 输出缓冲的 VM 地址
-	scrOutPtr  = 0x540 // mem_info 输出游标 (宿主指针)
+	// 注意: 0x480 起是 scrTmp (Darwin stat64 占 144 字节, 到 0x510 为止),
+	// 所以从 0x580 开始放本文件的槽位, 不和任何既有临时结构重叠。
+	scrArgSp   = 0x580 // Linux: 入口 sp
+	scrArgc    = 0x588 // Darwin: 入口 x0 (argc)
+	scrArgv    = 0x590 // Darwin: 入口 x1 (argv)
+	scrLineLen = 0x598
+	scrLinePos = 0x5A0
+	scrOutVM   = 0x5A8 // mem_info 输出缓冲的 VM 地址
+	scrOutPtr  = 0x5B0 // mem_info 输出游标 (宿主指针)
 
 	// 保留尾部的缓冲区 (相对 a64Regs)
 	a64LineBufOff = 0x800  // readline 行缓冲, 4096 字节

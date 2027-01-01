@@ -27,6 +27,15 @@ def _compiler():
     return toolchain.find_compiler(spec) or toolchain.find_zig()
 
 
+def _wsl_works() -> bool:
+    """WSL 是否真的能执行命令 (仅 `which wsl` 找到可执行文件不够:
+    默认发行版坏掉时 wsl.exe 仍在, 但任何命令都返回非零)。由
+    `codecin.wsl` 探测一个能真正跑命令的发行版 (可跨过坏掉的默认发行版)。"""
+    from codecin.wsl import available
+
+    return available()
+
+
 def _cincc_available() -> bool:
     from codecin.cli import _find_cincc
     return _find_cincc() is not None
@@ -156,12 +165,12 @@ UDP_SRV = ('import socket\n'
 
 @pytest.mark.skipif(os.name != "nt", reason="需要 WSL 运行 ELF")
 def test_cincc_udp_against_echo_server(workdir):
-    import shutil
     import subprocess
 
-    wsl = shutil.which("wsl")
+    from codecin.wsl import find_wsl, to_linux_path
+    wsl = find_wsl()
     if not wsl:
-        pytest.skip("WSL 不可用")
+        pytest.skip("WSL 不可用 (无法执行命令)")
     src = os.path.join(workdir, "udp.cin")
     with open(src, "w", encoding="utf-8") as f:
         f.write(UDP)
@@ -169,23 +178,23 @@ def test_cincc_udp_against_echo_server(workdir):
         f.write(UDP_SRV)
     built = os.path.join(workdir, "udpapp")
     assert cli.main([src, "--native-out", built, "--log-level", "ERROR"]) == 0
-    base = "/mnt/" + built[0].lower() + built[2:].replace("\\", "/")
+    base = to_linux_path(built)
     d = base.rsplit("/", 1)[0]
     script = (f"cd '{d}' && (python3 srv.py &) ; sleep 1; timeout 5 '{base}'; "
               f"echo rc=$?")
-    out = subprocess.run([wsl, "-e", "sh", "-c", script],
+    out = subprocess.run(wsl + ["sh", "-c", script],
                          capture_output=True, text=True)
     assert "1196312912" in out.stdout
 
 
 @pytest.mark.skipif(os.name != "nt", reason="需要 WSL 运行 ELF")
 def test_cincc_tcp_against_echo_server(workdir):
-    import shutil
     import subprocess
 
-    wsl = shutil.which("wsl")
+    from codecin.wsl import find_wsl, to_linux_path
+    wsl = find_wsl()
     if not wsl:
-        pytest.skip("WSL 不可用")
+        pytest.skip("WSL 不可用 (无法执行命令)")
     src = os.path.join(workdir, "net.cin")
     with open(src, "w", encoding="utf-8") as f:
         f.write(NET)
@@ -193,11 +202,11 @@ def test_cincc_tcp_against_echo_server(workdir):
         f.write(SRV)
     built = os.path.join(workdir, "netapp")
     assert cli.main([src, "--native-out", built, "--log-level", "ERROR"]) == 0
-    base = "/mnt/" + built[0].lower() + built[2:].replace("\\", "/")
+    base = to_linux_path(built)
     d = base.rsplit("/", 1)[0]
     script = (f"cd '{d}' && (python3 srv.py &) ; sleep 1; "
               f"'{base}'; echo rc=$?")
-    out = subprocess.run([wsl, "-e", "sh", "-c", script],
+    out = subprocess.run(wsl + ["sh", "-c", script],
                          capture_output=True, text=True)
     assert "4" in out.stdout
     assert "1196312912" in out.stdout
@@ -371,7 +380,6 @@ def test_cli_native_out_builds_only(workdir):
 
 @needs_cincc
 def test_mkn_build_native_via_cincc(workdir, monkeypatch):
-    import shutil
     import subprocess
 
     root = os.path.join(workdir, 'proj')
@@ -389,15 +397,9 @@ def test_mkn_build_native_via_cincc(workdir, monkeypatch):
     built = os.path.join(root, 'target',
                          'app-0.1.0' + ('.exe' if os.name == 'nt' else ''))
     assert os.path.isfile(built)
-    if os.name == 'nt':
-        wsl = shutil.which('wsl')
-        if not wsl:
-            pytest.skip('Windows 且无 WSL, 无法运行 ELF')
-        drive = built[0].lower()
-        path = '/mnt/' + drive + built[2:].replace('\\', '/')
-        out = subprocess.run([wsl, '-e', path], capture_output=True,
-                             text=True)
-        assert out.stdout.strip() == '42'
+    # Windows 上 mkn build --native 产出的是本机 PE, 直接执行即可 (不绕 WSL)
+    out = subprocess.run([built], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == '42'
 
 
 FUNCS = ('function add(int x, int y) -> int { return x + y }\n'

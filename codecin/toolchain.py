@@ -178,7 +178,10 @@ class CompilerInfo:
         return f'{self.path} [{self.machine}] {self.version}'.strip()
 
 
-def probe(path: str, target: Target, *, timeout: float = 10.0) -> CompilerInfo:
+def probe(path: str, target: Target, *, timeout: float = 30.0) -> CompilerInfo:
+    # 30s: 整套用例跑的时候机器同时在跑 clang/go 构建, clang 的首次启动
+    # (-dumpmachine / --version) 在满负载下可能超过 10s, 会被误判成
+    # 「没有可用的 C 编译器」(曾导致 test_build_host_executable 偶发失败)。
     """运行 ``-dumpmachine`` / ``--version`` 探测编译器; 失败不抛异常。"""
     info = CompilerInfo(path=path, target=target)
     if not path or not (os.path.isfile(path) or shutil.which(path)):
