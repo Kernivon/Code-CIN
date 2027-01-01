@@ -163,7 +163,9 @@ func (e *Encoder) linReadLine() {
 	e.raw(0xBE)             // mov esi, linLineBuf
 	e.imm32(linLineBuf)
 	scan := len(e.code)
-	e.raw(0x48, 0x39, 0xC2) // cmp rdx, r8
+	// cmp rdx, r8: 0x48 39 C2 是 cmp rdx, rax (rax 此刻是行起点, 不是缓冲末尾),
+	// 会让循环第一次比较就退出、永远找不到 '\n'。比较 r8 要 REX.R=1 -> 0x4C。
+	e.raw(0x4C, 0x39, 0xC2) // cmp rdx, r8
 	e.raw(0x0F, 0x83)       // jae 没找到 -> 取到缓冲区末尾
 	jNoNl := e.imm32Pos()
 	e.raw(0x80, 0x3C, 0x16, 0x0A) // cmp byte [rsi+rdx], '\n'

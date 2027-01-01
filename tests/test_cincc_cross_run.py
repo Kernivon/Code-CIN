@@ -80,12 +80,26 @@ def test_probe_compiles_for_all_four_targets(workdir):
 
 @needs_cincc
 def test_x86_64_linux_binary_runs(workdir):
-    if not (os.name == 'posix' and os.uname().sysname == 'Linux'
-            and platform.machine().lower() in ('x86_64', 'amd64')):
+    """本机 x86-64 Linux 直接执行; Windows 宿主则经 WSL 执行。"""
+    wsl_prefix = None
+    if os.name == 'nt':
+        from codecin.wsl import find_wsl, to_linux_path
+        wsl_prefix = find_wsl()
+        if not wsl_prefix:
+            pytest.skip('只在 x86-64 Linux 上执行 (Windows 上也没有可用的 WSL)')
+    elif not (os.name == 'posix' and os.uname().sysname == 'Linux'
+              and platform.machine().lower() in ('x86_64', 'amd64')):
         pytest.skip('只在 x86-64 Linux 上执行')
     proc, exe = _build(workdir, 'x86_64-linux')
     assert proc.returncode == 0, proc.stderr
-    code, got = _run_linux_target(exe, exe)
+    if wsl_prefix is not None:
+        from codecin.wsl import to_linux_path
+        run = subprocess.run(wsl_prefix + [to_linux_path(exe), 'one', 'two'],
+                             input=b'hello\n', capture_output=True, timeout=60)
+        code = run.returncode
+        got = run.stdout.decode('utf-8', 'replace').replace('\r\n', '\n')
+    else:
+        code, got = _run_linux_target(exe, exe)
     _check(code, got, 'amd64')
 
 
@@ -110,4 +124,5 @@ def _check(code, got, arch):
     assert lines['line'] == 'hello'
     assert lines['arch'] == arch
     assert lines['android'] == '0'
-    assert lines['cpus>0'] == 'true'
+    # 引擎里 int_to_str(true) 是 "1" (bool_to_str(true) 才是 "true")
+    assert lines['cpus>0'] == '1'
