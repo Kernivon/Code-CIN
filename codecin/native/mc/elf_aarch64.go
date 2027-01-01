@@ -7,22 +7,43 @@ import (
 	"codecin-native/ir"
 )
 
-// AArch64 的 ELF 容器。布局与 x86-64 版相同:
-// [ELF 头 + 1 个 PT_LOAD][代码][静态数据], 只是一次装进同一个 RWX 段。
-const (
-	a64EntryOff = ehdrSize + phdrSize // 0x78
-	a64CodeMax  = dataBase - baseAddr - a64EntryOff
-)
+// AArch64 的 ELF 容器。
+//
+// 机器码先放, 静态数据按页对齐放在机器码之后: [ELF 头 + 1 个 PT_LOAD][代码]
+// [对齐填充][静态数据][节表]。代码长度不再受 ELF 头到 dataBase 之间空隙的限制
+// (此前上限 65416 字节, 稍大的程序就会报 "代码段超出上限")。序言搬运静态数据
+// 用的是固定 4 条指令的 movImmFixed, 所以代码长度与 dataVAddr 无关, 可以两遍
+// 编码确定布局: 先量代码, 再算出 dataVAddr, 再用它重新编码。
+const a64EntryOff = ehdrSize + phdrSize // 0x78
+
+func a64Align(v, a uint64) uint64 { return (v + a - 1) / a * a }
 
 // WrapAArch64ELF 把 AArch64 机器码包装成可执行的 ELF64 (Linux)。
 func WrapAArch64ELF(p *ir.Program, code []byte) ([]byte, error) {
 	if len(code) == 0 {
 		return nil, fmt.Errorf("aarch64: 代码为空")
 	}
-	if len(code) > a64CodeMax {
-		return nil, fmt.Errorf("aarch64: 代码段 %d 字节超出上限 %d", len(code), a64CodeMax)
+	// 反复量代码长度并重编码, 直到数据地址稳定 (实际上固定长度 movImmFixed
+	// 让第二遍就收敛)。
+	enc := code
+	dataOff := uint64(0)
+	for i := 0; ; i++ {
+		want := a64Align(uint64(a64EntryOff+len(enc)), 0x1000)
+		if want == dataOff {
+			break
+		}
+		if i >= 8 {
+			return nil, fmt.Errorf("aarch64: 代码布局未收敛")
+		}
+		dataOff = want
+		next, err := encodeA64(p, &a8{tgt: a64Linux, dataVAddr: uint64(baseAddr) + dataOff})
+		if err != nil {
+			return nil, err
+		}
+		enc = next
 	}
-	dataOff := dataBase - baseAddr
+	code = enc
+
 	end := dataOff + 0x1000
 	for _, w := range p.DataWrites {
 		if e := dataOff + w.Addr + len(w.Data); e > end {
@@ -56,7 +77,12 @@ func WrapAArch64ELF(p *ir.Program, code []byte) ([]byte, error) {
 	le.PutUint64(img[ph+32:], uint64(len(img))) // p_filesz
 	le.PutUint64(img[ph+40:], uint64(len(img))) // p_memsz
 	le.PutUint64(img[ph+48:], 0x1000)           // p_align
-	return img, nil
+
+	// 代码/数据节表放在文件末尾 (不在 PT_LOAD 内)。
+	return appendELFSections(img, len(img), []elfSectionSpec{
+		{name: ".text", typ: 1, flags: 6, addr: uint64(baseAddr) + uint64(a64EntryOff), off: uint64(a64EntryOff), size: uint64(len(code)), align: 4},
+		{name: ".data", typ: 1, flags: 3, addr: uint64(baseAddr) + dataOff, off: dataOff, size: end - dataOff, align: 8},
+	}), nil
 }
 
 // CheckAArch64ELF 校验产物是 AArch64 ELF 且入口正确。

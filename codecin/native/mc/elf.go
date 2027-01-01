@@ -85,7 +85,22 @@ func WrapELF(p *ir.Program, code []byte) []byte {
 	le.PutUint64(img[ph+32:], uint64(len(img))) // p_filesz
 	le.PutUint64(img[ph+40:], uint64(len(img))) // p_memsz
 	le.PutUint64(img[ph+48:], 0x1000)           // p_align
-	return img
+
+	// 追加节表 (不在 PT_LOAD 内), 让 `file` 不再报 "no section header"。
+	// SHF_ALLOC|SHF_EXECINSTR = 6, SHF_ALLOC|SHF_WRITE = 3, SHT_PROGBITS = 1。
+	dataEnd := dataOff
+	for _, w := range p.DataWrites {
+		if e := dataOff + w.Addr + len(w.Data); e > dataEnd {
+			dataEnd = e
+		}
+	}
+	if dataEnd < dataOff+0x1000 {
+		dataEnd = dataOff + 0x1000
+	}
+	return appendELFSections(img, len(img), []elfSectionSpec{
+		{name: ".text", typ: 1, flags: 6, addr: uint64(baseAddr + codeOff), off: uint64(codeOff), size: uint64(len(code)), align: 16},
+		{name: ".data", typ: 1, flags: 3, addr: uint64(baseAddr) + uint64(dataOff), off: uint64(dataOff), size: uint64(dataEnd - dataOff), align: 8},
+	})
 }
 
 // Entry 返回代码段入口的虚拟地址 (供测试校验)。

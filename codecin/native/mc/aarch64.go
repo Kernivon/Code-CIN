@@ -128,6 +128,17 @@ func (a *a8) movImm(rd int, v uint64) {
 	}
 }
 
+// movImmFixed 与 movImm 编码同样的 64 位常量, 但始终发满 4 条指令
+// (movz + 3 条 movk)。承载绝对虚地址的指令必须用这个版本: 容器需要先知道
+// 代码长度才能确定静态数据地址, 而 movImm 的指令数会随地址中的非零 16 位块
+// 变化, 导致"地址 -> 代码长度 -> 数据地址"互相依赖、无法先量后填。
+func (a *a8) movImmFixed(rd int, v uint64) {
+	a.movz(rd, uint16(v), 0)
+	for s := 16; s < 64; s += 16 {
+		a.movk(rd, uint16(v>>uint(s)), s)
+	}
+}
+
 func (a *a8) movReg(rd, rm int) { a.w(0xAA0003E0 | uint32(rm)<<16 | uint32(rd)) }
 
 func (a *a8) addImm(rd, rn int, imm uint32) {
@@ -409,7 +420,7 @@ func (a *a8) prologue(writes []ir.DataWrite) error {
 
 	// 静态数据: 映像 (dataVAddr + addr) -> VM (x20 + addr)
 	for _, wt := range writes {
-		a.movImm(9, a.dataVAddr+uint64(wt.Addr))
+		a.movImmFixed(9, a.dataVAddr+uint64(wt.Addr))
 		a.addImmBig(10, a64VMB, int64(wt.Addr))
 		a.movImm(11, uint64(len(wt.Data)))
 		a.movz(12, 0, 0)

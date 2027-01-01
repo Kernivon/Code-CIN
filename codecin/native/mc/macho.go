@@ -24,9 +24,6 @@ func machAlign(v, a uint64) uint64 { return (v + a - 1) / a * a }
 const (
 	machPageSize  = 0x4000
 	machTextVAddr = 0x100000000
-	machTextSize  = 0x10000 // 固定的 __TEXT 尺寸: 让 __DATA 的地址可编译期确定
-	machDataVAddr = machTextVAddr + machTextSize
-	machCodeMax   = machTextSize - 0x8000 // 装载命令留足余量
 )
 
 // macho 段的读写权限
@@ -38,22 +35,6 @@ const (
 
 // WrapMachO 把 IR 编译成 macOS arm64 的可执行文件。
 func WrapMachO(p *ir.Program) ([]byte, error) {
-	code, err := EncodeAArch64Darwin(p, machDataVAddr)
-	if err != nil {
-		return nil, err
-	}
-	if len(code) > machCodeMax {
-		return nil, fmt.Errorf("macho: 代码段 %d 字节超出上限 %d", len(code), machCodeMax)
-	}
-
-	dataSize := uint64(0x1000)
-	for _, w := range p.DataWrites {
-		if e := uint64(w.Addr) + uint64(len(w.Data)); e > dataSize {
-			dataSize = e
-		}
-	}
-	dataFileSize := machAlign(dataSize, machPageSize)
-
 	// 装载命令
 	const (
 		dylib    = "/usr/lib/dyld"
@@ -70,11 +51,45 @@ func WrapMachO(p *ir.Program) ([]byte, error) {
 		mainSize + dylibSize + buildVer + sigCmd
 
 	codeOff := machAlign(32+cmdsSize, 16)
-	if codeOff+uint64(len(code)) > machTextSize {
-		return nil, fmt.Errorf("macho: 代码超出 __TEXT (%d + %d > %d)",
-			codeOff, len(code), machTextSize)
+
+	// __TEXT 的大小随代码长度按 16 KiB 页增长, __DATA 紧跟在 __TEXT 之后。
+	// 先按当前代码长度算出 textSize/dataVAddr, 再用该 dataVAddr 重新编码;
+	// 因为序言搬运静态数据用固定长度的 movImmFixed, 代码长度不随地址变化,
+	// 通常一趟就稳定。不再有 32768 字节的代码上限。
+	code, err := EncodeAArch64Darwin(p, machTextVAddr+0x10000)
+	if err != nil {
+		return nil, err
 	}
-	dataOff := uint64(machTextSize)
+	var textSize uint64
+	for i := 0; i < 8; i++ {
+		textSize = machAlign(codeOff+uint64(len(code)), machPageSize)
+		if textSize < machPageSize {
+			textSize = machPageSize
+		}
+		next, err := EncodeAArch64Darwin(p, machTextVAddr+textSize)
+		if err != nil {
+			return nil, err
+		}
+		if len(next) == len(code) {
+			code = next
+			break
+		}
+		code = next
+		if i == 7 {
+			return nil, fmt.Errorf("macho: 代码布局未收敛")
+		}
+	}
+	dataVAddr := machTextVAddr + textSize
+
+	dataSize := uint64(0x1000)
+	for _, w := range p.DataWrites {
+		if e := uint64(w.Addr) + uint64(len(w.Data)); e > dataSize {
+			dataSize = e
+		}
+	}
+	dataFileSize := machAlign(dataSize, machPageSize)
+
+	dataOff := textSize
 	sigOff := dataOff + dataFileSize
 
 	body := make([]byte, sigOff)
@@ -83,7 +98,7 @@ func WrapMachO(p *ir.Program) ([]byte, error) {
 		copy(body[dataOff+uint64(w.Addr):], w.Data)
 	}
 
-	sig := buildAdhoc(body, sigOff)
+	sig := buildAdhoc(body, sigOff, textSize)
 	sigSize := machAlign(uint64(len(sig)), 16)
 
 	le := binary.LittleEndian
@@ -131,16 +146,16 @@ func WrapMachO(p *ir.Program) ([]byte, error) {
 
 	seg("__PAGEZERO", 0, machTextVAddr, 0, 0, 0, 0)
 	textPos := pos
-	seg("__TEXT", machTextVAddr, machTextSize, 0, machTextSize,
+	seg("__TEXT", machTextVAddr, textSize, 0, textSize,
 		protRead|protExecute, 1)
 	sect(textPos+72, "__text", "__TEXT", machTextVAddr+codeOff, uint64(len(code)), codeOff, 2, 0x80000400)
 
 	dataPos := pos
-	seg("__DATA", machDataVAddr, dataFileSize, dataOff, dataFileSize,
+	seg("__DATA", dataVAddr, dataFileSize, dataOff, dataFileSize,
 		protRead|protWrite, 1)
-	sect(dataPos+72, "__data", "__DATA", machDataVAddr, dataSize, dataOff, 3, 0)
+	sect(dataPos+72, "__data", "__DATA", dataVAddr, dataSize, dataOff, 3, 0)
 
-	seg("__LINKEDIT", machDataVAddr+dataFileSize, machAlign(sigSize, machPageSize),
+	seg("__LINKEDIT", dataVAddr+dataFileSize, machAlign(sigSize, machPageSize),
 		sigOff, sigSize, protRead, 0)
 
 	// LC_MAIN
@@ -184,7 +199,7 @@ func WrapMachO(p *ir.Program) ([]byte, error) {
 
 // buildAdhoc 生成 ad-hoc 的嵌入签名 (SuperBlob + CodeDirectory),
 // 哈希覆盖 body 的每一页 4 KiB。
-func buildAdhoc(body []byte, codeLimit uint64) []byte {
+func buildAdhoc(body []byte, codeLimit, textSize uint64) []byte {
 	const (
 		cdMagic   = 0xfade0c02
 		blobMagic = 0xfade0cc0
@@ -215,14 +230,14 @@ func buildAdhoc(body []byte, codeLimit uint64) []byte {
 	cd[37] = 2 // SHA-256
 	cd[38] = 0
 	cd[39] = pageSize
-	put32(40, 0)            // spare2
-	put32(44, 0)            // scatterOffset
-	put32(48, 0)            // teamOffset
-	put32(52, 0)            // spare3
-	put64(56, 0)            // codeLimit64
-	put64(64, 0)            // execSegBase
-	put64(72, machTextSize) // execSegLimit
-	put64(80, 0)            // execSegFlags
+	put32(40, 0)        // spare2
+	put32(44, 0)        // scatterOffset
+	put32(48, 0)        // teamOffset
+	put32(52, 0)        // spare3
+	put64(56, 0)        // codeLimit64
+	put64(64, 0)        // execSegBase
+	put64(72, textSize) // execSegLimit
+	put64(80, 0)        // execSegFlags
 	copy(cd[header:], ident)
 
 	for i := uint64(0); i < nCode; i++ {
