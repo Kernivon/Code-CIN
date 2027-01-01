@@ -83,10 +83,10 @@ func (e *Encoder) linArgAt() {
 	jHigh := e.imm32Pos()
 
 	// argv = rsp + 8; 参数 i 在 argv[i] = [rsp + 8 + 8*i]
-	e.linMovAbsRAX(linEntrySp) // rax = rsp
+	e.linMovAbsRAX(linEntrySp)    // rax = rsp
 	e.raw(0x48, 0x8D, 0x50, 0x08) // lea rdx, [rax+8]  (argv)
-	e.loadReg(7)                   // rax = i
-	e.raw(0x48, 0x8B, 0x34, 0xC2)  // mov rsi, [rdx + rax*8]  (argv[i])
+	e.loadReg(7)                  // rax = i
+	e.raw(0x48, 0x8B, 0x34, 0xC2) // mov rsi, [rdx + rax*8]  (argv[i])
 	// 计算长度 (rsi 是宿主指针)
 	e.raw(0x48, 0x31, 0xC9) // xor rcx, rcx
 	lenLoop := len(e.code)
@@ -98,10 +98,10 @@ func (e *Encoder) linArgAt() {
 	e.imm32(int32(lenLoop - (len(e.code) + 4)))
 	e.patchRel(jLenDone, len(e.code))
 
-	e.raw(0x48, 0x89, 0xF0) // mov rax, rsi
-	e.storeReg(8)           // R8 = 源指针 (宿主)
-	e.raw(0x48, 0x89, 0xC8) // mov rax, rcx
-	e.storeReg(9)           // R9 = 长度
+	e.raw(0x48, 0x89, 0xF0)       // mov rax, rsi
+	e.storeReg(8)                 // R8 = 源指针 (宿主)
+	e.raw(0x48, 0x89, 0xC8)       // mov rax, rcx
+	e.storeReg(9)                 // R9 = 长度
 	e.raw(0x48, 0x8D, 0x41, 0x01) // lea rax, [rcx+1]
 	e.storeReg(0)
 	e.emitMalloc()          // R0 = 目标 VM 地址
@@ -130,7 +130,7 @@ func (e *Encoder) linArgAt() {
 // EOF 返回空串。
 func (e *Encoder) linReadLine() {
 	// if pos < len -> 已有数据
-	e.linMovAbsRAX(linLineLen) // rax = len
+	e.linMovAbsRAX(linLineLen)    // rax = len
 	e.raw(0x48, 0x8B, 0x14, 0x25) // mov rdx, [linLinePos]
 	e.imm32(linLinePos)
 	e.raw(0x48, 0x39, 0xC2) // cmp rdx, rax  (pos - len)
@@ -194,7 +194,7 @@ func (e *Encoder) linReadLine() {
 	e.raw(0x0F, 0x84)       // jz 不修剪
 	jNoStrip1 := e.imm32Pos()
 	// cmp byte [rsi + r10 - 1], '\r'
-	e.raw(0x4D, 0x8D, 0x5A, 0xFF) // lea r11, [r10-1]
+	e.raw(0x4D, 0x8D, 0x5A, 0xFF)       // lea r11, [r10-1]
 	e.raw(0x42, 0x80, 0x3C, 0x1E, 0x0D) // cmp byte [rsi+r11], '\r'
 	e.raw(0x0F, 0x85)                   // jne 不修剪
 	jNoStrip2 := e.imm32Pos()
@@ -210,7 +210,7 @@ func (e *Encoder) linReadLine() {
 	e.loadReg(9)            // rax = 长度
 	e.raw(0x48, 0xFF, 0xC0) // inc rax
 	e.storeReg(0)
-	e.emitMalloc()          // R0 = 目标 VM 地址
+	e.emitMalloc() // R0 = 目标 VM 地址
 	e.loadReg(0)
 	e.raw(0x4C, 0x89, 0xFF) // mov rdi, r15
 	e.raw(0x48, 0x01, 0xC7) // add rdi, rax
@@ -248,7 +248,7 @@ func (e *Encoder) linCpuCount() {
 	e.imm32(linCpuMask)
 	e.raw(0xB8) // mov eax, 204
 	e.imm32(204)
-	e.raw(0x0F, 0x05) // syscall
+	e.raw(0x0F, 0x05)       // syscall
 	e.raw(0x48, 0x85, 0xC0) // test rax, rax
 	e.raw(0x0F, 0x88)       // js 失败 -> 1
 	jFail := e.imm32Pos()
@@ -263,7 +263,7 @@ func (e *Encoder) linCpuCount() {
 	e.raw(0xBA)             // mov edx, 8
 	e.imm32(8)
 	bitLoop := len(e.code)
-	e.raw(0x41, 0x89, 0xC1) // mov r9d, eax
+	e.raw(0x41, 0x89, 0xC1)       // mov r9d, eax
 	e.raw(0x41, 0x83, 0xE1, 0x01) // and r9d, 1
 	e.raw(0x4D, 0x01, 0xC8)       // add r8, r9
 	e.raw(0xD1, 0xE8)             // shr eax, 1
