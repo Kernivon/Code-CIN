@@ -36,7 +36,7 @@ func TestRunUnderWSL(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("仅在 Windows + WSL 下运行")
 	}
-	if err := exec.Command("wsl", "-e", "echo", "ok").Run(); err != nil {
+	if !wslAvailable() {
 		t.Skip("WSL 不可用")
 	}
 	code, err := Encode(&ir.Program{Instructions: []ir.Instr{
@@ -54,7 +54,7 @@ func TestLoopUnderWSL(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("仅在 Windows + WSL 下运行")
 	}
-	if err := exec.Command("wsl", "-e", "echo", "ok").Run(); err != nil {
+	if !wslAvailable() {
 		t.Skip("WSL 不可用")
 	}
 	prog := &ir.Program{
@@ -83,7 +83,7 @@ func runELF(t *testing.T, code []byte, want string) {
 	}
 	wslPath := "/mnt/" + string(path[0]|0x20) + filepath.ToSlash(path[2:])
 	script := `"` + wslPath + `"; echo rc=$?`
-	out, err := exec.Command("wsl", "-e", "sh", "-c", script).CombinedOutput()
+	out, err := wslCmd("sh", "-c", script).CombinedOutput()
 	if err != nil {
 		t.Fatalf("运行失败: %v\n%s", err, out)
 	}
