@@ -249,7 +249,9 @@ jobs:
           import tarfile
 
           sdist = sorted(glob.glob('dist/*.tar.gz'))[-1]
-          names = tarfile.open(sdist).getnames()
+          # 源码目录 codecin/native/cmd/cincc 是目录条目, 不是预编译二进制
+          names = [m.name for m in tarfile.open(sdist).getmembers()
+                   if not m.isdir()]
           libs = [n for n in names
                   if '/codecin/lib/' in n and n.endswith('.cin')]
           bins = [n for n in names

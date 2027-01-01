@@ -5,6 +5,62 @@
 
 ---
 
+## [8.3.1] - 2027-01-01
+
+### 发布说明 (Release 8.3.1)
+
+本版本把 `cincc` (Go 机器码编译器) 集成进 `codecin --build-exe` 的默认 `auto`
+后端: 对 `.cin` 输入优先直接生成目标机器码, 失败或不可用时再回退 C/Go/VM。
+PyPI 平台 wheel 现在同时携带对应平台的预编译原生库与预编译 `cincc`, 安装后
+无需 Go 即可运行和使用 `--build-exe`; sdist 仍只带 Go 源码, 安装时现场编译两者。
+同时修复 `cincc` aarch64 大程序超过固定代码段上限的报错, 并为 ELF 增加节表,
+使系统 `file` 把四个目标的产物都识别为对应架构的可执行文件 (ELF 报告
+`stripped` 而非 `no section header`)。
+
+### 新增 (Added)
+
+- **`--build-exe` 默认集成 cincc**: `--build-backend` 新增 `cincc`; `auto` 对 `.cin`
+  优先走包内 / PATH 的 `cincc`, 不可用或编译失败时回退到 C/Go/VM 旧后端; 显式
+  `cincc` 失败直接报错不回退。`--build-static` / `--build-strip` /
+  `--build-keep-c` / `--build-keep-temp` / `--build-debug` 仍走旧后端。
+  `CODECIN_CINCC` 可指定编译器路径。
+- **PyPI 平台 wheel 预编译 cincc**: `setup.py` 新增 `CINCC_NAMES` 与 `cincc`
+  的构建/安装/汇报逻辑: `build_native_lib()` 调用的 `build.sh` / `build.ps1`
+  同时产出 `cincc` / `cincc.exe`, `_install_built_libs()` 按宿主平台把它复制进
+  wheel; `pyproject.toml` 排除交叉构建残留, `MANIFEST.in` 把预编译
+  `cincc`/`cincc.exe` 排除出 sdist; `pypi-packages.yml` 校验 wheel 恰好含宿主
+  平台 `cincc`、sdist 不含任何 `cincc` 二进制; Termux 安装脚本也构建 `cincc`。
+- **`--build-verify` 支持 Mach-O**: `cbackend.inspect_binary` 新增 Mach-O 64 位
+  校验 (magic / cputype / `MH_EXECUTE` / 装载命令), 并可为 C 后端不支持的
+  darwin 目标解析 `os/arch` 与 LLVM triple; 四个 `cincc` 目标均可校验。
+- **`file` 识别**: x86_64 与 aarch64 ELF 包装追加最小节表
+  (`.text` / `.data` / `.shstrtab`), `file` 输出 `ELF 64-bit LSB executable,
+  x86-64` 或 `ARM aarch64, ... stripped`; PE 与 Mach-O 产物也分别识别为
+  `PE32+ executable` 与 `Mach-O 64-bit arm64 executable`。
+- **`x86_64-linux` 路径系统调用 80–82**: `path_join` / `path_basename` /
+  `path_dirname` 与引擎及 POSIX 语义对齐。
+
+### 修复 (Fixed)
+
+- **`cincc` aarch64 大程序报错** `aarch64: 代码段 ... 字节超出上限 65416` 与
+  Mach-O `macho: 代码段 ... 超出上限 32768`: 容器改为动态布局, 代码按实际长度
+  页对齐, 静态数据移到代码之后, 不再有固定代码段上限; AArch64 的静态数据搬运
+  改用固定长度地址加载 (`movImmFixed`), 让"代码长度 -> 数据地址 -> 重编码"稳定。
+- **`x86_64-linux` 大程序崩溃**: 代码段增长超过寄存器区前 8072 字节可用空间时
+  会覆盖 `0x402000` 处的 VM 寄存器/标志区导致 SIGSEGV; ELF 布局改为在数据与
+  寄存器区之后页对齐放置代码, 入口改为跳转桩, 大程序可正常运行。
+- **AArch64 `MALLOC` 参数**: `emitMalloc` 直接使用 host x0 入参, 不再从 VM R0
+  错误读取长度, 运行时 `malloc` 行为恢复正确。
+- **`x86_64-linux` `input_str` 行扫描**: 修正扫描循环中的寄存器比较编码,
+  一次 `read` 读入多行时能按行返回。
+
+### 测试 (Tests)
+
+- 新增 `tests/test_cincc_file_format.py` (四目标产物格式、`inspect_binary` 与
+  `file` 识别, `--build-exe` 默认 cincc 与 `--build-verify`) 和
+  `codecin/native/mc/large_layout_test.go` (大代码 ELF/Mach-O 布局与节表);
+  `tests/test_packaging.py` 增加 cincc 打包与 PyPI 工作流校验。
+
 ## [8.3.0] - 2027-01-01
 
 ### 发布说明 (Release 8.3.0)

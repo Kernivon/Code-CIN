@@ -445,8 +445,11 @@ pip install -U codecin       # 升级到最新版 (不要锁定版本号)
 codecin --version
 ```
 
-> 安装时会用**本机的 Go 工具链现场编译原生加速库** (`codecin-native` 动态库)。
-> 运行时**必须有该动态库**: 缺失时报 `CPUSimulatorError` 并提示重建, **没有解释器回退路径**
+> PyPI 上若存在当前平台的预编译 wheel, `pip install` 会直接安装它: wheel 内置
+> **预编译原生加速库** (`codecin-native` 动态库) 与**预编译 `cincc`** (Go 机器码编译器),
+> 安装时无需 Go 工具链, `--build-exe` 也无需现场编译。使用 sdist 或当前平台没有
+> wheel 时, 安装会用**本机的 Go 工具链现场编译**原生库与 `cincc`。
+> 运行时**必须有原生动态库**: 缺失时报 `CPUSimulatorError` 并提示重建, **没有解释器回退路径**
 > (用 `CODECIN_SKIP_NATIVE=1 pip install codecin` 可显式跳过安装期编译, 但运行前仍需自行构建)。
 > 不想本地编译的话, 也可以直接从
 > [Release](https://github.com/Kernivon/Code-CIN/releases) 下载对应平台/架构的
@@ -460,7 +463,7 @@ codecin --version
    cd code-cin
    ```
 
-2. 编译 Go 原生库 (必需, 运行时缺失会报 CPUSimulatorError):
+2. 编译 Go 原生库 (必需, 运行时缺失会报 CPUSimulatorError) 与 `cincc` (脚本会一并生成):
    ```
    cd codecin/native && .\build.ps1        # Linux/Termux/macOS: ./build.sh
    ```
@@ -502,11 +505,18 @@ v5.9.0 起**只有一条执行路径**: Python 完成 CIN/PL/ASM 编译后, 通�
 Python、Go 工具链、libc 或任何动态库**。CIN 构建时会解析 `import` 闭包做依赖
 完整性检查, 并把**全部依赖库在编译期展开嵌入产物** (产物不读取任何 `.cin` 文件)。
 
-默认使用 **auto 后端**: 指令流能被 **C 后端**（`codecin/cbackend.py`）完整翻译时，
-逐条展开成 C，再由本机或交叉 **GCC/Clang** 编译成机器码——**不再依赖 Go 工具链**；
-遇到尚未覆盖的指令或 syscall 时回退到旧的 Go 后端（`native`/`vm`）。
-`--build-backend auto|c|native|vm` 可强制指定，`c` 遇到不支持的程序会直接报出
-具体指令/syscall，不会静默换后端。
+默认使用 **auto 后端**: 对 `.cin` 输入优先使用预编译的 **`cincc`** 机器码编译器
+（`codecin/native/cincc` 或 `cincc.exe`）直接生成目标机器码——**不依赖 C 编译器，
+也不需要 Go 工具链**；`cincc` 不可用或编译失败时回退到 **C 后端**
+（`codecin/cbackend.py`）或旧的 Go 后端（`native`/`vm`）。C 后端会把指令流逐条
+展开成 C 再交给本机或交叉 **GCC/Clang**，遇到尚未覆盖的指令或 syscall 再回退 Go。
+`--build-backend auto|cincc|c|native|vm` 可强制指定；`cincc` 与 `c` 失败时会明确报错，
+不会静默换后端。
+
+`cincc` 支持四个目标：`linux/amd64`（`x86_64-linux`）、`linux/arm64`
+（`aarch64-linux`）、`windows/amd64`（`x86_64-windows`）、`darwin/arm64`
+（`aarch64-darwin`）；ELF/Mach-O 容器采用动态布局，不再有旧版的固定代码段上限。
+可用 `CODECIN_CINCC` 环境变量指定另一个 `cincc` 可执行文件。
 
 C 后端的目标：`x86_64-windows`（PE）、`x86_64-linux`（ELF）、`aarch64-linux`
 （ELF），与 `--build-target windows/amd64` 等写法一一对应。缺少交叉编译器时按
@@ -530,7 +540,7 @@ C 后端当前覆盖的 syscall（未列出的会让 `auto` 回退 Go 后端，`
 回退 Go 后端；用 `--build-backend c` 强制时会明确报出功能号。
 
 ```bash
-# 本机平台 (auto: 能走 C 后端就走 C, 否则回退 Go 后端)
+# 本机平台 (auto: .cin 优先走 cincc, 不可用/失败时回退 C/Go/VM 后端)
 codecin program.cin --build-exe program          # Windows 自动补 .exe
 
 # 交叉编译 (C 后端需要对应目标的 GCC/Clang; Go 后端只需 Go 工具链)
@@ -538,6 +548,7 @@ codecin program.cin --build-exe app-linux --build-target linux/amd64
 codecin program.cin --build-exe app-arm   --build-target linux/arm64
 
 # 强制某个后端 + 优化级别
+codecin program.cin --build-exe app-cincc  --build-backend cincc --optimize 2
 codecin program.cin --build-exe app-c      --build-backend c --optimize 2
 codecin program.cin --build-exe app-native --build-backend native --optimize 2
 codecin program.cin --build-exe app-vm     --build-backend vm --optimize 2
@@ -600,7 +611,7 @@ extern function bump()
 | `linux/amd64` `linux/arm64` | ELF, **无 PT_INTERP**, 不依赖 glibc |
 | `darwin/amd64` `darwin/arm64` | Mach-O, 静态 |
 
-常见选项: `--build-target OS/ARCH`、`--build-backend auto|native|vm`、
+常见选项: `--build-target OS/ARCH`、`--build-backend auto|cincc|c|native|vm`、
 `--optimize 0-3`、`--no-build-cache`、`--build-debug`、`--build-keep-temp`
 (保留 `go build` 临时目录排错)。AOT 默认启用增量缓存 (源/依赖/工具链指纹命中时
 直接复用产物), 缓存目录可用 `CODECIN_AOT_CACHE` 覆盖。
@@ -642,7 +653,7 @@ extern function bump()
 
 **AOT 选项 (`--build-exe`)**
 - `--build-target OS/ARCH` - 交叉编译目标
-- `--build-backend auto|native|vm` - auto 按指令数选 native/VM (默认) / 强制 native / 强制 VM
+- `--build-backend auto|cincc|c|native|vm` - auto 对 `.cin` 优先 cincc, 否则回退 C/Go/VM (默认) / 强制 cincc / 强制 C / 强制 native / 强制 VM
 - `--no-build-cache` - 禁用 AOT 增量构建缓存 (含对象/归档链接缓存)
 - `--build-debug` - 保留符号表/DWARF (不传 `-s -w`)，便于调试
 - `--build-keep-temp` - 保留 Go 构建临时目录

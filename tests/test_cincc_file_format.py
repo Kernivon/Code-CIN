@@ -12,7 +12,7 @@ import subprocess
 
 import pytest
 
-from codecin import cbackend, cli
+from codecin import aot, cbackend, cli
 
 CINCC = cli._find_cincc()
 needs_cincc = pytest.mark.skipif(CINCC is None, reason='cincc 未构建')
@@ -119,3 +119,19 @@ def test_build_exe_verify_handles_darwin_cincc(workdir, capsys):
     assert os.path.isfile(out)
     info = cbackend.inspect_binary(out, 'darwin/arm64')
     assert info['format'] == 'macho'
+
+
+@needs_cincc
+def test_build_exe_default_host_uses_cincc(workdir, capsys):
+    """默认 --build-exe (backend=auto) 对 .cin 走 cincc, 并可通过 --build-verify。"""
+    src = os.path.join(workdir, 'host.cin')
+    with open(src, 'w', encoding='utf-8') as f:
+        f.write(SOURCE)
+    goos = aot.parse_target(aot.host_target())[0]
+    out = os.path.join(workdir, 'hostprog' + aot.exe_suffix(goos))
+    rc = cli.main([src, '--build-exe', out, '--build-verify'])
+    assert rc == 0
+    assert os.path.isfile(out)
+    assert '后端 cincc' in capsys.readouterr().out
+    info = cbackend.inspect_binary(out, aot.host_target())
+    assert info['bits'] == 64
