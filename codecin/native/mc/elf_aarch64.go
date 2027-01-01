@@ -46,14 +46,14 @@ func WrapAArch64ELF(p *ir.Program, code []byte) ([]byte, error) {
 
 	end := dataOff + 0x1000
 	for _, w := range p.DataWrites {
-		if e := dataOff + w.Addr + len(w.Data); e > end {
+		if e := dataOff + uint64(w.Addr) + uint64(len(w.Data)); e > end {
 			end = e
 		}
 	}
 	img := make([]byte, end)
 	copy(img[a64EntryOff:], code)
 	for _, w := range p.DataWrites {
-		copy(img[dataOff+w.Addr:], w.Data)
+		copy(img[dataOff+uint64(w.Addr):], w.Data)
 	}
 
 	le := binary.LittleEndian
