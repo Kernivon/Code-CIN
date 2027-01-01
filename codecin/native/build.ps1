@@ -31,3 +31,10 @@ if (-not $built) {
 # c-shared 会附带生成头文件, Python ctypes 不需要
 Remove-Item -Force (Join-Path $dir '..\codecin_native.h') -ErrorAction SilentlyContinue
 Write-Host ("Built: " + (Resolve-Path $out).Path)
+
+# 预编译机器码编译器 cincc (平台 wheel / 源码安装都随包附带)
+Write-Host "Building cincc..."
+$cincc = Join-Path $dir 'cincc.exe'
+go build -trimpath -o $cincc ./cmd/cincc
+if ($LASTEXITCODE -ne 0) { throw "cincc go build failed (exit $LASTEXITCODE)" }
+Write-Host ("Built: " + (Resolve-Path $cincc).Path)

@@ -5,7 +5,8 @@ name: PyPI Packages
 # 与 release.yml 的区别:
 #   * release.yml 产出 GitHub Release 资产 (原生库以独立文件附带平台后缀);
 #   * 本工作流产出 *平台专用的 wheel*: 每个平台的 wheel 内部已打包对应架构的
-#     预编译原生库, 用户 `pip install` 后无需安装 Go 即可直接运行。
+#     预编译原生库与预编译 cincc, 用户 `pip install` 后无需安装 Go 即可直接
+#     运行, 且 `--build-exe` 默认走 cincc 机器码后端。
 #
 # 平台覆盖:
 #   * Windows x64
@@ -133,7 +134,7 @@ jobs:
       - name: 校验内置标准库 pic 包结构
         run: python script/sync_stdlib_packages.py --check
 
-      - name: 构建原生库
+      - name: 构建原生库与预编译 cincc
         shell: bash
         run: |
           cd codecin/native
@@ -147,7 +148,7 @@ jobs:
         shell: bash
         run: rm -rf dist build *.egg-info
 
-      - name: 构建 wheel (含预编译原生库)
+      - name: 构建 wheel (含预编译原生库与 cincc)
         env:
           # 原生库已在上一步构建, 让 setup.py 的 build_py 直接复用,
           # 不再重复调用 go build。
@@ -169,11 +170,12 @@ jobs:
             --remove \
             dist/codecin-*.whl
 
-      - name: 校验 wheel 内容 (标准库 + 原生库)
+      - name: 校验 wheel 内容 (标准库 + 原生库 + cincc)
         shell: bash
         run: |
           python - <<'PY'
           import glob
+          import os
           import sys
           import zipfile
 
@@ -183,13 +185,21 @@ jobs:
                   if n.startswith('codecin/lib/') and n.endswith('.cin')]
           bins = [n for n in names
                   if n.endswith(('.so', '.dylib', '.dll'))]
+          cinccs = [n for n in names
+                    if os.path.basename(n) in ('cincc', 'cincc.exe')]
+          expected_cincc = ('codecin/native/cincc.exe'
+                            if os.environ.get('RUNNER_OS') == 'Windows'
+                            else 'codecin/native/cincc')
           print(f'wheel: {whl}')
           print(f'内置标准库模块: {len(libs)} 个')
           print(f'预编译原生库: {bins}')
+          print(f'预编译 cincc: {cinccs}')
           assert len(libs) >= 19, f'{whl} 缺少内置标准库'
           assert len(bins) == 1, \
               f'{whl} 应恰好含一个预编译原生库, 实际: {bins}'
-          print('校验通过: 含内置标准库 + 预编译原生库')
+          assert cinccs == [expected_cincc], \
+              f'{whl} 应恰好含宿主平台 cincc ({expected_cincc}), 实际: {cinccs}'
+          print('校验通过: 含内置标准库 + 预编译原生库 + 预编译 cincc')
           PY
 
       - uses: actions/upload-artifact@v7
@@ -223,7 +233,7 @@ jobs:
       - name: 清理旧产物
         run: rm -rf dist build *.egg-info
 
-      - name: 构建 sdist (不含预编译原生库)
+      - name: 构建 sdist (不含预编译原生库与 cincc)
         # sdist 是源码包, 用户 `pip install` 时由 setup.py 现场编译原生库,
         # 因此这里不打包任何预编译库。
         env:
@@ -234,6 +244,7 @@ jobs:
         run: |
           python - <<'PY'
           import glob
+          import os
           import sys
           import tarfile
 
@@ -243,11 +254,14 @@ jobs:
                   if '/codecin/lib/' in n and n.endswith('.cin')]
           bins = [n for n in names
                   if n.endswith(('.so', '.dylib', '.dll'))]
+          cinccs = [n for n in names
+                    if os.path.basename(n) in ('cincc', 'cincc.exe')]
           print(f'sdist: {sdist}')
           print(f'内置标准库模块: {len(libs)} 个')
           assert len(libs) >= 19, f'{sdist} 缺少内置标准库'
           assert not bins, f'{sdist} 不应携带预编译原生库: {bins}'
-          print('校验通过: 含内置标准库, 无预编译原生库')
+          assert not cinccs, f'{sdist} 不应携带预编译 cincc: {cinccs}'
+          print('校验通过: 含内置标准库, 无预编译原生库与 cincc')
           PY
 
       - uses: actions/upload-artifact@v7

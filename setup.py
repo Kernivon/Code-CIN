@@ -16,6 +16,9 @@ EXT = {"Windows": ".dll", "Darwin": ".dylib"}.get(platform.system(), ".so")
 
 LIB_NAMES = ["libcodecin_native" + EXT, "codecin_native" + EXT]
 
+#: 预编译机器码编译器 (平台 wheel 内随包分发; 宿主平台只有对应的那一个)。
+CINCC_NAMES = ["cincc.exe" if platform.system() == "Windows" else "cincc"]
+
 #: 预编译原生库下载页 (codecin.environment.RELEASES_URL 的兜底值)。
 DEFAULT_RELEASES_URL = "https://github.com/Kernivon/Code-CIN/releases"
 
@@ -64,8 +67,9 @@ def build_native_lib() -> None:
         return
 
     if (os.environ.get("CODECIN_FORCE_REBUILD", "1") != "1"
-            and any((PKG / n).exists() for n in LIB_NAMES)):
-        print("[codecin] 原生库已存在，跳过重建")
+            and any((PKG / n).exists() for n in LIB_NAMES)
+            and any((NATIVE / n).exists() for n in CINCC_NAMES)):
+        print("[codecin] 原生库与预编译 cincc 已存在，跳过重建")
         return
 
     if not _go_available():
@@ -110,6 +114,17 @@ class BuildPyWithNative(build_py):
                 target.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, target / name)
                 print(f"[codecin] 原生库已安装到: {target / name}")
+        # cincc 不进 package-data 的静态清单, 由这里显式放入 wheel;
+        # 只拷贝当前宿主平台的 cincc, 避免把交叉构建残留带进包。
+        native_target = target / "native"
+        for name in CINCC_NAMES:
+            src = NATIVE / name
+            if src.exists():
+                native_target.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, native_target / name)
+                if os.name != "nt":
+                    os.chmod(native_target / name, 0o755)
+                print(f"[codecin] 预编译 cincc 已安装到: {native_target / name}")
 
     def _report_native_status(self):
         """安装收尾时汇报原生引擎状态, 让 pip 输出自带「能不能跑」的结论。"""
@@ -118,15 +133,22 @@ class BuildPyWithNative(build_py):
                      None)
         if found is not None:
             print(f"[codecin] 原生引擎: 可用 ({found})")
-            return
-        print("[codecin] 原生引擎: 不可用 — 安装已完成, 但程序无法执行\n"
-              "[codecin]   (编译/汇编/反汇编等纯 Python 工具仍可用)\n"
-              "[codecin] 修复: 安装 Go 后重新安装本包 (重跑同一条 `pip install`),\n"
-              "[codecin]       或从 Release 下载对应平台的预编译库"
-              " (文件名带平台/架构后缀)\n"
-              f"[codecin]       放入 {target} 或 {target / 'native'} 目录\n"
-              f"[codecin]       {_releases_url()}",
-              file=sys.stderr)
+        else:
+            print("[codecin] 原生引擎: 不可用 — 安装已完成, 但程序无法执行\n"
+                  "[codecin]   (编译/汇编/反汇编等纯 Python 工具仍可用)\n"
+                  "[codecin] 修复: 安装 Go 后重新安装本包 (重跑同一条 `pip install`),\n"
+                  "[codecin]       或从 Release 下载对应平台的预编译库"
+                  " (文件名带平台/架构后缀)\n"
+                  f"[codecin]       放入 {target} 或 {target / 'native'} 目录\n"
+                  f"[codecin]       {_releases_url()}",
+                  file=sys.stderr)
+        cincc = next((target / "native" / n for n in CINCC_NAMES
+                      if (target / "native" / n).exists()), None)
+        if cincc is not None:
+            print(f"[codecin] 预编译 cincc: 可用 ({cincc})")
+        else:
+            print("[codecin] 预编译 cincc: 不可用 — --build-exe 将回退旧 AOT 后端",
+                  file=sys.stderr)
 
 
 setup(cmdclass={"build_py": BuildPyWithNative})

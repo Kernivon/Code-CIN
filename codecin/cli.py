@@ -152,9 +152,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help='保留 C 后端生成的 program.c (<产物>.c)')
     p.add_argument('--build-verify', action='store_true', dest='build_verify',
                    help='构建后校验 ELF/PE 头部与目标架构是否一致')
-    p.add_argument('--build-backend', choices=['auto', 'c', 'native', 'vm'],
+    p.add_argument('--build-backend',
+                   choices=['auto', 'cincc', 'c', 'native', 'vm'],
                    default='auto',
-                   help='AOT 后端: auto = 优先 C 后端, 不支持时回退 Go/VM (默认); '
+                   help='AOT 后端: auto = 对 .cin 优先使用预编译 cincc 机器码 '
+                        '编译器, 不可用时回退 C/Go/VM 后端 (默认); '
+                        'cincc = 强制使用预编译 cincc (失败不静默回退); '
                         'c = 生成 C 并由 GCC/Clang 编译 (不依赖 Go); '
                         'native = 旧 Go 代码生成后端; '
                         'vm = 内嵌 UCBC 字节码由 Go VM 执行')
@@ -340,9 +343,21 @@ def _run_aot_build(ns: argparse.Namespace, console, program_file: str,
 
     out = ns.build_exe or (os.path.splitext(program_file)[0]
                            + aot.exe_suffix(goos))
+    # auto: 对 .cin 优先走预编译 cincc 机器码后端; C 专属选项/调试保留类
+    # 选项仍走旧后端, 以免静默丢选项。显式 cincc 则强制走它 (失败不静默回退)。
+    c_only_options = (ns.build_static or ns.build_strip or ns.build_keep_c
+                      or ns.build_keep_temp or ns.build_debug)
+    use_cincc = False
+    if ns.build_backend == 'cincc':
+        use_cincc = True
+    elif (ns.build_backend == 'auto' and program_file.lower().endswith('.cin')
+          and not c_only_options and aot.find_cincc()
+          and aot.cincc_target(target)):
+        use_cincc = True
+    effective_backend = 'cincc' if use_cincc else ns.build_backend
     console.print(Colors.colorize(
         f"AOT build: {program_file} -> {out} "
-        f"(静态链接, 目标 {target}, 后端 {ns.build_backend})",
+        f"(静态链接, 目标 {target}, 后端 {effective_backend})",
         Colors.CYAN))
     try:
         # 依赖检查与嵌入由 build_program 内部完成; 这里先把清单展示给用户
@@ -352,17 +367,32 @@ def _run_aot_build(ns: argparse.Namespace, console, program_file: str,
             console.print(Colors.colorize(
                 f"依赖库 {len(embedded)} 个 (编译期嵌入产物): "
                 f"{', '.join(embedded)}", Colors.CYAN))
-        built = aot.build_program(program_file, out=out, target=target,
-                                  keep_temp=ns.build_keep_temp,
-                                  mem_size=config.mem_size,
-                                  backend=ns.build_backend,
-                                  max_instructions=config.max_instructions,
-                                  optimize=config.optimize,
-                                  use_cache=ns.build_cache,
-                                  debug=ns.build_debug,
-                                  c_static=ns.build_static,
-                                  c_strip=ns.build_strip,
-                                  c_keep_c=ns.build_keep_c)
+        build_kwargs = dict(
+            out=out, target=target,
+            keep_temp=ns.build_keep_temp,
+            mem_size=config.mem_size,
+            max_instructions=config.max_instructions,
+            optimize=config.optimize,
+            use_cache=ns.build_cache,
+            debug=ns.build_debug,
+            c_static=ns.build_static,
+            c_strip=ns.build_strip,
+            c_keep_c=ns.build_keep_c)
+        if ns.build_backend == 'cincc':
+            built = aot.build_program(program_file, backend='cincc',
+                                      **build_kwargs)
+        elif use_cincc:
+            try:
+                built = aot.build_program(program_file, backend='cincc',
+                                          **build_kwargs)
+            except aot.AotError as e:
+                console.print(Colors.colorize(
+                    f'cincc 编译失败, 回退默认 AOT 后端: {e}', Colors.YELLOW))
+                built = aot.build_program(program_file, backend='auto',
+                                          **build_kwargs)
+        else:
+            built = aot.build_program(program_file, backend=ns.build_backend,
+                                      **build_kwargs)
     except (aot.AotError, CPUSimulatorError) as e:
         console.print(Panel(str(e), title='Build Error', border_style='red'))
         return 1

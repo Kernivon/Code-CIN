@@ -1,12 +1,14 @@
 """打包与发布设计门禁。
 
-设计约定 (5.5.0):
+设计约定:
 
-* PyPI 包**不携带预编译原生库** —— 库由用户安装时 `setup.py` 用本机 Go 工具链
-  现场编译 (见 setup.py: BuildPyWithNative);
+* sdist 不携带任何平台二进制 —— 原生库与 cincc 由用户安装时 `setup.py` 用
+  本机 Go 工具链现场编译 (见 setup.py: BuildPyWithNative);
+* PyPI 平台 wheel 携带宿主平台的预编译原生库与预编译 cincc (由
+  `.github/workflows/pypi-packages.yml` 构建、由 setup.py 的 build_py 钩子显式装入);
 * 内置标准库 `codecin/lib/<name>/src/<name>.cin` 必须随包分发;
-* 发布脚本只上传 **sdist**: 如果同时发 wheel, pip 会优先装 wheel 从而跳过构建,
-  用户就拿不到原生加速。
+* 根目录发布脚本 (`build.sh` / `build.bat`) 只上传 **sdist**; 平台 wheel 由
+  PyPI Packages 工作流单独构建上传。
 """
 
 import os
@@ -48,6 +50,12 @@ def test_package_data_has_no_native_binaries():
     bad = [p for p in _package_data_patterns() if p.endswith(BINARY_SUFFIX)]
     assert not bad, f'package-data 仍在打包预编译原生库: {bad}'
 
+def test_package_data_excludes_cincc():
+    """cincc 由 setup.py 按宿主平台显式装入, package-data 不得误带交叉残留。"""
+    excluded = _section('tool.setuptools.exclude-package-data')
+    assert '"cincc"' in excluded and '"cincc.exe"' in excluded, \
+        f'package-data 未排除 cincc/cincc.exe: {excluded}'
+
 def test_manifest_ships_go_sources_but_not_binaries():
     """sdist 必须带 Go 源码 (安装时要编译), 但不能带预编译库。"""
     text = _read('MANIFEST.in')
@@ -59,6 +67,10 @@ def test_manifest_ships_go_sources_but_not_binaries():
                 if ln.strip().startswith('include') and
                 any(ln.rstrip().endswith(s) for s in BINARY_SUFFIX)]
     assert not binaries, f'MANIFEST.in 仍在打包预编译原生库: {binaries}'
+    excludes = [ln.strip() for ln in text.splitlines()
+                if ln.strip().startswith('global-exclude')]
+    assert any('cincc' in ln for ln in excludes), \
+        'MANIFEST.in 未把预编译 cincc 排除出 sdist'
 
 def test_license_uses_spdx_string():
     """旧的 { text = "MIT" } 表格写法已弃用, 2027-02 起不再受支持。"""
@@ -90,6 +102,31 @@ def test_setup_hook_installs_built_library():
         'setup.py 必须把编译出的原生库拷进安装目录 (它不在 package-data 里)'
     assert 'build_native_lib()' in text, \
         'setup.py 必须在构建时编译原生库'
+
+def test_setup_packages_precompiled_cincc():
+    """setup.py 必须按宿主平台把预编译 cincc 装入 wheel。"""
+    text = _read('setup.py')
+    assert 'CINCC_NAMES' in text and 'cincc.exe' in text, \
+        'setup.py 缺少宿主平台 cincc 清单'
+    assert '预编译 cincc 已安装到' in text, \
+        'setup.py 未把预编译 cincc 复制进 build_lib'
+
+def test_native_build_scripts_build_cincc():
+    """构建脚本在生成原生库的同时生成预编译 cincc。"""
+    for name in ('codecin/native/build.sh', 'codecin/native/build.ps1'):
+        text = _read(name)
+        assert 'cmd/cincc' in text and '-trimpath' in text, \
+            f'{name} 未构建预编译 cincc'
+    termux = _read(os.path.join('script', 'install_termux.sh'))
+    assert 'cmd/cincc' in termux, 'Termux 安装脚本未构建 cincc'
+
+def test_pypi_workflow_ships_and_verifies_cincc():
+    """PyPI 平台 wheel 必须带 cincc, sdist 必须排除 cincc。"""
+    text = _read(os.path.join('.github', 'workflows', 'pypi-packages.yml'))
+    assert 'codecin/native/cincc' in text and 'codecin/native/cincc.exe' in text, \
+        'pypi-packages.yml 未校验宿主平台的预编译 cincc'
+    assert 'cinccs' in text and '预编译 cincc' in text, \
+        'pypi-packages.yml 缺少预编译 cincc 校验步骤'
 
 def test_setup_hint_matches_native_only_architecture():
     """v5.9.0 起没有解释器回退: 安装提示必须说清「缺原生库 = 无法执行」。"""

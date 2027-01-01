@@ -141,7 +141,7 @@ if [ $? -ne 0 ]; then
 fi
 finish_step "同步 Python 依赖"
 
-step_func "编译 Go 原生库"
+step_func "编译 Go 原生库与 cincc"
 cd codecin/native
 export CGO_ENABLED=1 GOCACHE="$PWD/../../.gocache" GOTMPDIR="$PWD/../../.gotmp"
 mkdir -p "$GOCACHE" "$GOTMPDIR"
@@ -150,9 +150,15 @@ if ! go build -buildmode=c-shared -ldflags '-linkmode external -extldflags "-sta
     warning "静态链接不可用, 回退动态链接"
     go build -buildmode=c-shared -o ../libcodecin_native.so .
 fi
+# 预编译机器码编译器 cincc: 供 `--build-exe` 默认使用与 `--native` 调用
+if ! go build -trimpath -o cincc ./cmd/cincc; then
+    error "cincc 编译失败"
+    exit 1
+fi
+chmod +x cincc
 cd ../..
 rm -f codecin/codecin_native.h codecin/libcodecin_native.h 2>/dev/null || true
-success "Go 原生库编译完成"
+success "Go 原生库与 cincc 编译完成"
 thin_line
 true
 finish_step "编译 Go 原生库"

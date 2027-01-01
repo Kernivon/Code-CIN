@@ -50,7 +50,10 @@ version = { attr = "codecin.__version__" }
 "codecin.native" = ["**/*"]
 
 [tool.setuptools.exclude-package-data]
-"codecin.native" = [".aotbuild-*", ".aotprobe-*"]
+# cincc 由 setup.py 的 build_py 钩子按宿主平台显式装入 wheel, 不让
+# package-data 把交叉构建残留的另一种平台 cincc 一并打进去。
+"codecin.native" = [".aotbuild-*", ".aotprobe-*",
+                    "cincc", "cincc.exe", "**/cincc", "**/cincc.exe"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

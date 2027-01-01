@@ -46,3 +46,8 @@ fi
 # c-shared 附带的头文件, Python ctypes 不需要
 rm -f ../codecin_native.h ../libcodecin_native.h
 echo "Built: $OUT"
+
+# 预编译机器码编译器 cincc (平台 wheel / 源码安装都随包附带)
+echo "Building cincc..."
+go build -trimpath -o cincc ./cmd/cincc
+echo "Built: ./cincc"

@@ -141,6 +141,7 @@ func (a *a8) sysCall(id int64) error {
 		a.str(9, a64Regs, 0)
 		a.patch(skip, len(a.code), a64FixB)
 	case 20: // MALLOC
+		a.loadReg(0) // 用户给的字节数在 R0
 		a.emitMalloc()
 	case 22: // ITOA
 		a.emitITOA()

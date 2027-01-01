@@ -14,6 +14,7 @@ syscall; 未实现的指令或 syscall 会在运行期以明确信息退出 (码
 """
 
 import os
+import re
 import struct
 import subprocess
 import tempfile
@@ -2827,30 +2828,78 @@ def emit_c(instructions: Sequence[Instruction], labels: Dict[str, int],
 
 _ELF_MACHINE = {'x86_64': 62, 'aarch64': 183, 'arm64': 183}
 _PE_MACHINE = {'x86_64': 0x8664, 'aarch64': 0xAA64, 'arm64': 0xAA64}
+_MACHO_CPU = {'x86_64': 0x01000007, 'arm64': 0x0100000C,
+              'aarch64': 0x0100000C}
+
+
+def _target_format_arch(target: str) -> Tuple[Optional[str], Optional[str]]:
+    """从 AOT 目标名 (os/arch 或 LLVM triple) 推断 (格式, 架构)。
+
+    C 后端不支持的 darwin 目标也要能校验 Mach-O, 因此这里不能完全依赖
+    ``toolchain.get_target``。
+    """
+    norm = (target or '').strip().lower()
+    if '/' in norm:
+        head, tail = norm.split('/', 1)
+        if head in ('linux', 'windows', 'darwin', 'macos', 'macosx', 'apple'):
+            fmt = {'linux': 'elf', 'windows': 'pe'}.get(head, 'macho')
+            arch = tail.split('/', 1)[0]
+            if arch in ('amd64', 'x86_64', 'x64'):
+                return fmt, 'x86_64'
+            if arch in ('arm64', 'aarch64'):
+                return fmt, 'arm64'
+    tokens = [t for t in re.split(r'[-_/ ]+', norm) if t]
+    fmt = None
+    if any(t in ('darwin', 'apple', 'macos', 'macosx', 'osx') for t in tokens):
+        fmt = 'macho'
+    elif any(t in ('windows', 'mingw', 'msvc', 'win32', 'win64')
+             for t in tokens):
+        fmt = 'pe'
+    elif any(t in ('linux', 'gnu', 'musl', 'android') for t in tokens):
+        fmt = 'elf'
+    arch = None
+    for tok in tokens:
+        if tok in ('aarch64', 'arm64', 'armv8'):
+            arch = 'arm64'
+            break
+        if tok in ('x86_64', 'amd64', 'x64'):
+            arch = 'x86_64'
+            break
+    return fmt, arch
 
 
 def inspect_binary(path: str, target: str,
                    ) -> Dict[str, object]:
-    """校验产物的文件格式与目标架构 (ELF/PE), 返回可展示的结构摘要。
+    """校验产物的文件格式与目标架构 (ELF/PE/Mach-O), 返回可展示的结构摘要。
 
     Raises:
         ValueError: 格式、架构或关键头部字段与 ``target`` 不符。
     """
+    spec = None
     try:
         spec = toolchain.get_target(target)
-    except toolchain.ToolchainError:
-        goos, goarch = (target.split('/', 1) + ['amd64'])[:2]
-        spec = toolchain.get_target(c_target(goos, goarch))
+    except Exception:                       # noqa: BLE001 - C 后端不支持 darwin
+        try:
+            goos, goarch = (target.split('/', 1) + ['amd64'])[:2]
+            spec = toolchain.get_target(c_target(goos, goarch))
+        except Exception:                   # noqa: BLE001
+            spec = None
     size = os.path.getsize(path)
     with open(path, 'rb') as f:
         data = f.read(65536)
     if not data:
         raise ValueError(f'产物为空: {path}')
-    arch = spec.triple.split('-', 1)[0].lower()
+    if spec is not None:
+        expected_fmt = spec.fmt
+        arch = spec.triple.split('-', 1)[0].lower()
+    else:
+        expected_fmt, arch = _target_format_arch(target)
+    if not expected_fmt or not arch:
+        raise ValueError(f'无法解析目标平台: {target}')
 
     if data[:4] == b'\x7fELF':
-        if spec.fmt != 'elf':
-            raise ValueError(f'目标 {target} 应生成 {spec.fmt}, 实际是 ELF')
+        if expected_fmt != 'elf':
+            raise ValueError(f'目标 {target} 应生成 {expected_fmt}, 实际是 ELF')
         if len(data) < 64:
             raise ValueError('ELF 头部被截断')
         cls, endian = data[4], data[5]
@@ -2874,8 +2923,8 @@ def inspect_binary(path: str, target: str,
                 'machine': machine, 'entry': entry, 'phnum': phnum}
 
     if data[:2] == b'MZ':
-        if spec.fmt != 'pe':
-            raise ValueError(f'目标 {target} 应生成 ELF, 实际是 PE')
+        if expected_fmt != 'pe':
+            raise ValueError(f'目标 {target} 应生成 {expected_fmt}, 实际是 PE')
         if len(data) < 0x40:
             raise ValueError('PE 头部被截断')
         pe_off, = struct.unpack_from('<I', data, 0x3C)
@@ -2895,6 +2944,30 @@ def inspect_binary(path: str, target: str,
         return {'format': 'pe', 'target': target, 'size': size,
                 'bits': 64, 'machine': machine, 'sections': sections,
                 'subsystem': subsystem}
+
+    if data[:4] == b'\xcf\xfa\xed\xfe':
+        if expected_fmt != 'macho':
+            raise ValueError(
+                f'目标 {target} 应生成 {expected_fmt}, 实际是 Mach-O')
+        if len(data) < 32:
+            raise ValueError('Mach-O 头部被截断')
+        (magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds,
+         flags) = struct.unpack_from('<IIIIIII', data, 0)
+        if magic != 0xFEEDFACF:
+            raise ValueError(f'Mach-O magic 异常: 0x{magic:X}')
+        expected_cpu = _MACHO_CPU.get(arch)
+        if expected_cpu is None or cputype != expected_cpu:
+            raise ValueError(
+                f'Mach-O cputype 不匹配: 期望 {expected_cpu}, 实际 '
+                f'0x{cputype:X}')
+        if filetype != 2:
+            raise ValueError(
+                f'Mach-O 文件类型异常: {filetype} (期望 MH_EXECUTE=2)')
+        if ncmds == 0 or sizeofcmds == 0 or 32 + sizeofcmds > len(data):
+            raise ValueError('Mach-O 缺少装载命令')
+        return {'format': 'macho', 'target': target, 'size': size,
+                'bits': 64, 'endian': 'little', 'type': filetype,
+                'machine': cputype, 'ncmds': ncmds, 'flags': flags}
 
     raise ValueError(f'无法识别的产物格式: {path}')
 

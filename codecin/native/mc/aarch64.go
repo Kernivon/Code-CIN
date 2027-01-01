@@ -483,9 +483,10 @@ func (a *a8) emitStrlen() {
 	a.movReg(0, 2)
 }
 
-// emitMalloc: R0 = 分配 R0 字节 (bump), 返回 VM 地址。
+// emitMalloc: 分配 x0 字节 (bump), 返回 VM 地址到 R0。
+// 调用方必须把字节数放在 x0 里 (直接算出的尺寸或 movImm(0,size)); 只有
+// 用户显式调用 SYS 20 (MALLOC) 时才需要先 loadReg(0) 把 VM R0 装进 x0。
 func (a *a8) emitMalloc() {
-	a.loadReg(0)
 	a.addImm(0, 0, 7)
 	a.movz(12, 3, 0) // 移位量 3
 	a.lsrv(0, 0, 12)

@@ -303,6 +303,92 @@ def exe_suffix(goos: str) -> str:
     return '.exe' if goos == 'windows' else ''
 
 
+#: cincc 支持的 ``os/arch`` → cincc ``-target`` 名称。
+_CINCC_TARGETS = {
+    'linux/amd64': 'x86_64-linux',
+    'linux/x86_64': 'x86_64-linux',
+    'linux/arm64': 'aarch64-linux',
+    'linux/aarch64': 'aarch64-linux',
+    'windows/amd64': 'x86_64-windows',
+    'windows/x86_64': 'x86_64-windows',
+    'darwin/arm64': 'aarch64-darwin',
+    'darwin/aarch64': 'aarch64-darwin',
+}
+
+
+def find_cincc() -> Optional[str]:
+    """定位预编译的 Go 机器码编译器 cincc。
+
+    优先级: ``CODECIN_CINCC`` 环境变量 → 包内 ``codecin/native/cincc[.exe]``
+    → PATH。PyPI 平台 wheel 会自带包内的预编译二进制。
+    """
+    explicit = os.environ.get('CODECIN_CINCC')
+    if explicit and os.path.isfile(explicit):
+        return explicit
+    names = ('cincc.exe', 'cincc') if os.name == 'nt' else ('cincc', 'cincc.exe')
+    for name in names:
+        candidate = os.path.join(_NATIVE_DIR, name)
+        if os.path.isfile(candidate):
+            return candidate
+    return shutil.which('cincc')
+
+
+def cincc_target(target: Optional[str]) -> Optional[str]:
+    """返回 ``target`` 对应的 cincc 目标名; 不支持时返回 None。"""
+    if not target:
+        target = host_target()
+    try:
+        goos, goarch = parse_target(target)
+    except AotError:
+        return None
+    return _CINCC_TARGETS.get(f'{goos}/{goarch}')
+
+
+def build_cincc(program_file: str,
+                out: str,
+                target: Optional[str] = None,
+                keep_temp: bool = False,
+                debug: bool = False,
+                logger=None) -> str:
+    """用预编译 cincc 把 CIN 直接编译成机器码可执行文件。"""
+    if not program_file.lower().endswith('.cin'):
+        raise AotError('cincc 后端只支持 .cin 源文件')
+    cincc = find_cincc()
+    if not cincc:
+        raise AotError(
+            '未找到 cincc (预编译机器码编译器)。请安装自带预编译 cincc 的平台 '
+            'wheel, 或在 codecin/native 下执行 go build -o cincc ./cmd/cincc')
+    resolved = target or host_target()
+    ctarget = cincc_target(resolved)
+    if not ctarget:
+        raise AotError(
+            f'cincc 暂不支持目标 {resolved} (支持 linux/amd64, linux/arm64, '
+            'windows/amd64, darwin/arm64)')
+    out = os.path.abspath(out)
+    os.makedirs(os.path.dirname(out) or '.', exist_ok=True)
+    env = dict(os.environ)
+    lib_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib')
+    if os.path.isdir(lib_dir):
+        env['CODECIN_LIB_DIR'] = lib_dir
+    cmd = [cincc, '-o', out, '-target', ctarget, program_file]
+    if logger:
+        logger.info(f'cincc: {" ".join(cmd)}')
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding='utf-8', errors='replace', env=env,
+                              timeout=600)
+    except OSError as e:
+        raise AotError(f'无法执行 cincc: {e}') from e
+    except subprocess.TimeoutExpired as e:
+        raise AotError('cincc 编译超时') from e
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or '').strip()
+        raise AotError(f'cincc 编译失败: {detail or f"退出码 {proc.returncode}"}')
+    if not os.path.isfile(out):
+        raise AotError(f'cincc 未产出文件: {out}')
+    return out
+
+
 def module_dir() -> str:
     """返回 codecin-native 模块目录 (含 go.mod)。"""
     if os.path.isfile(os.path.join(_NATIVE_DIR, 'go.mod')):
@@ -987,6 +1073,7 @@ def build_program(program_file: str,
 
     ``backend='auto'`` (默认) 在指令数不超过 :data:`NATIVE_INSTRUCTION_LIMIT`
     时使用 native 后端, 否则回退 VM; ``'native'``/``'vm'`` 可强制指定。
+    ``'cincc'`` 使用预编译的 Go 机器码编译器直接产出本机可执行文件。
     """
     if not os.path.isfile(program_file):
         raise AotError(f'找不到程序文件: {program_file}')
@@ -1011,6 +1098,13 @@ def build_program(program_file: str,
                                     mem_size, max_instructions, debug=debug)
         if cache_key and _cache_lookup(cache_key, goos, out, logger):
             return os.path.abspath(out)
+
+    if backend == 'cincc':
+        built = build_cincc(program_file, out, target=target,
+                            keep_temp=keep_temp, debug=debug, logger=logger)
+        if cache_key:
+            _cache_store(cache_key, goos, built, logger)
+        return os.path.abspath(built)
 
     compiled = _compile_program(program_file, total, optimize, logger)
     instructions = compiled['instructions']
