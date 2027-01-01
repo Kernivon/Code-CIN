@@ -13,29 +13,48 @@ const (
 	entryOff = ehdrSize + phdrSize // 0x78
 )
 
-// WrapELF 把入口处的机器码 + 程序数据包装成可执行的 ELF64 (Linux, x86-64)。
+// WrapELF 把机器码 + 程序数据包装成可执行的 ELF64 (Linux, x86-64)。
 //
-// 布局: [ELF 头 + 1 个 PT_LOAD][代码][寄存器组/标志][数据段]。
+// 布局: [ELF 头 + 1 个 PT_LOAD][跳转桩][寄存器组/标志][数据段][机器码]。
 // IR 数据地址 A 落在虚地址 dataBase+A。
+//
+// x86-64 寄存器组用绝对地址 dataAddr 寻址, 机器码必须避开
+// [dataAddr, dataBase+静态数据结尾) 这段被运行期使用的内存。此前代码紧跟
+// ELF 头 (0x400078), 到 dataAddr 只有 8072 字节; 稍大的程序 (例如多条
+// path_join/basename/dirname 内联展开) 就会让机器码与寄存器区重叠。
+// 现在入口放一段 7 字节跳转桩, 机器码放到静态数据之后按页对齐的位置,
+// 文件仍然只有一个 RWX PT_LOAD。
 func WrapELF(p *ir.Program, code []byte) []byte {
 	if len(code) == 0 {
 		return nil
 	}
 	dataOff := dataBase - baseAddr
-	end := dataOff + regCount*8
-	if flags := dataOff + flagOff + 8; flags > end {
+	regOff := dataAddr - baseAddr
+	end := regOff + regCount*8
+	if flags := regOff + flagOff + 8; flags > end {
 		end = flags
 	}
 	if buf := dataOff + itoaBuf + 64; buf > end {
 		end = buf
+	}
+	if dataOff > end {
+		end = dataOff
 	}
 	for _, w := range p.DataWrites {
 		if e := dataOff + w.Addr + len(w.Data); e > end {
 			end = e
 		}
 	}
-	img := make([]byte, end)
-	copy(img[entryOff:], code)
+	codeOff := (end + 0xFFF) &^ 0xFFF
+	img := make([]byte, codeOff+len(code))
+	// 入口跳转桩: mov eax, imm32; jmp rax。
+	entry := uint32(baseAddr + codeOff)
+	tramp := []byte{0xB8, byte(entry), byte(entry >> 8), byte(entry >> 16), byte(entry >> 24), 0xFF, 0xE0}
+	if entryOff+len(tramp) > len(img) {
+		return nil
+	}
+	copy(img[entryOff:], tramp)
+	copy(img[codeOff:], code)
 	for _, w := range p.DataWrites {
 		copy(img[dataOff+w.Addr:], w.Data)
 	}
