@@ -40,10 +40,10 @@ function main() -> int {
 '''
 
 
-def _build(workdir, target):
+def _build(workdir, target, source=SOURCE):
     src = os.path.join(workdir, 'probe.cin')
     with open(src, 'w', encoding='utf-8') as f:
-        f.write(SOURCE)
+        f.write(source)
     out = os.path.join(workdir, 'probe-' + target)
     proc = subprocess.run([CINCC, '-target', target, '-o', out, src],
                           capture_output=True, text=True, encoding='utf-8',
@@ -126,3 +126,54 @@ def _check(code, got, arch):
     assert lines['android'] == '0'
     # 引擎里 int_to_str(true) 是 "1" (bool_to_str(true) 才是 "true")
     assert lines['cpus>0'] == '1'
+
+
+PATH_SOURCE = '''
+function main() -> int {
+    println(path_join("a", "b"))
+    println(path_join("a/", "b"))
+    println(path_join("", "b"))
+    println(path_join("a", ""))
+    println(path_basename("a/b/c.txt"))
+    println(path_basename("a/b/"))
+    println(path_basename("///"))
+    println(path_basename(""))
+    println(path_dirname("a/b/c.txt"))
+    println(path_dirname("x.txt"))
+    println(path_dirname("/a"))
+    println(path_dirname("a/b/"))
+    println(path_dirname("/"))
+    return 0
+}
+'''
+
+
+@needs_cincc
+def test_x86_64_linux_path_functions_run(workdir):
+    """x86_64-linux 路径功能号 (SYS 80-82) 真实执行。
+
+    这份程序的内联机器码超过旧的 8072 字节上限 (曾与 dataAddr 寄存器区
+    重叠导致 SIGSEGV), 同时也是 ELF 布局修复的回归用例。
+    """
+    wsl_prefix = None
+    if os.name == 'nt':
+        from codecin.wsl import find_wsl, to_linux_path
+        wsl_prefix = find_wsl()
+        if not wsl_prefix:
+            pytest.skip('只在 x86-64 Linux 上执行 (Windows 上也没有可用的 WSL)')
+    elif not (os.name == 'posix' and os.uname().sysname == 'Linux'
+              and platform.machine().lower() in ('x86_64', 'amd64')):
+        pytest.skip('只在 x86-64 Linux 上执行')
+    proc, exe = _build(workdir, 'x86_64-linux', PATH_SOURCE)
+    assert proc.returncode == 0, proc.stderr
+    if wsl_prefix is not None:
+        from codecin.wsl import to_linux_path
+        run = subprocess.run(wsl_prefix + [to_linux_path(exe)],
+                             capture_output=True, timeout=60)
+        code = run.returncode
+        got = run.stdout.decode('utf-8', 'replace').replace('\r\n', '\n')
+    else:
+        code, got = _run_linux_target(exe, exe)
+    assert code == 0, got
+    want = 'a/b\na/b\nb\na\nc.txt\nb\n/\n.\na/b\n.\n/\na\n/\n'
+    assert got == want, got

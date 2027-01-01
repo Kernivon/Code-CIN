@@ -42,6 +42,9 @@
   `stdin`、`sched_getaffinity`、`sysinfo`、`faccessat`、`access`、`sysctl` 的模拟，
   以及入口栈/寄存器的摆法，对 Linux 与 Darwin 两种模式各验证参数、标准输入与宿主
   信息输出。
+- **`x86_64-linux` 的 `SYS 80–82`**: 补齐 `path_join` / `path_basename` /
+  `path_dirname`，语义与 AArch64 及 Go 引擎一致（`path_basename("") == "."`、
+  全斜杠取 `"/"`、`path_dirname("/a") == "/"`、多余斜杠折叠等）。
 
 ### 修复 (Fixed)
 
@@ -66,6 +69,13 @@
   产物已经是本机 PE，直接执行即可（之前的用例因此必失败）。
 - **`x86_64_linux.go` 被 Go 当作 `_linux` 构建约束文件**: 在 Windows 上根本不参与
   编译（构建直接报未定义符号）；改名为 `x86_64_linhost.go`。
+- **x86_64 ELF 机器码与寄存器区重叠导致较大程序 SIGSEGV**: 此前机器码紧跟在 ELF 头
+  后面，到固定寄存器区 `dataAddr=0x402000` 之间只有 8072 字节；内联展开较多功能号
+  （例如连续 13 条 path 调用）后机器码会覆盖寄存器区并崩溃。`WrapELF` 现于入口放置
+  `mov eax, imm32; jmp rax` 跳转桩，把机器码放到静态数据之后按 4 KiB 对齐的位置，
+  文件仍只有一个 RWX `PT_LOAD`。新增 Go 回归用例 `TestWrapELFLargeCodeLayout` /
+  `TestPathSyscallsLargeProgramUnderWSL` 与 pytest 用例
+  `test_x86_64_linux_path_functions_run`，并在 WSL 中真实运行验证。
 
 ### 变更 (Changed)
 
