@@ -347,13 +347,11 @@ def _run_aot_build(ns: argparse.Namespace, console, program_file: str,
     # 选项仍走旧后端, 以免静默丢选项。显式 cincc 则强制走它 (失败不静默回退)。
     c_only_options = (ns.build_static or ns.build_strip or ns.build_keep_c
                       or ns.build_keep_temp or ns.build_debug)
-    use_cincc = False
-    if ns.build_backend == 'cincc':
-        use_cincc = True
-    elif (ns.build_backend == 'auto' and program_file.lower().endswith('.cin')
-          and not c_only_options and aot.find_cincc()
-          and aot.cincc_target(target)):
-        use_cincc = True
+    use_cincc = (ns.build_backend == 'cincc'
+                 or (ns.build_backend == 'auto'
+                     and program_file.lower().endswith('.cin')
+                     and not c_only_options and aot.find_cincc()
+                     and aot.cincc_target(target)))
     effective_backend = 'cincc' if use_cincc else ns.build_backend
     console.print(Colors.colorize(
         f"AOT build: {program_file} -> {out} "
@@ -367,17 +365,18 @@ def _run_aot_build(ns: argparse.Namespace, console, program_file: str,
             console.print(Colors.colorize(
                 f"依赖库 {len(embedded)} 个 (编译期嵌入产物): "
                 f"{', '.join(embedded)}", Colors.CYAN))
-        build_kwargs = dict(
-            out=out, target=target,
-            keep_temp=ns.build_keep_temp,
-            mem_size=config.mem_size,
-            max_instructions=config.max_instructions,
-            optimize=config.optimize,
-            use_cache=ns.build_cache,
-            debug=ns.build_debug,
-            c_static=ns.build_static,
-            c_strip=ns.build_strip,
-            c_keep_c=ns.build_keep_c)
+        build_kwargs = {
+            'out': out, 'target': target,
+            'keep_temp': ns.build_keep_temp,
+            'mem_size': config.mem_size,
+            'max_instructions': config.max_instructions,
+            'optimize': config.optimize,
+            'use_cache': ns.build_cache,
+            'debug': ns.build_debug,
+            'c_static': ns.build_static,
+            'c_strip': ns.build_strip,
+            'c_keep_c': ns.build_keep_c,
+        }
         if ns.build_backend == 'cincc':
             built = aot.build_program(program_file, backend='cincc',
                                       **build_kwargs)
