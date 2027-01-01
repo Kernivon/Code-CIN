@@ -134,9 +134,37 @@ jobs:
         run: >-
           python -m pytest -q
           tests/test_features_native_windows.py
+          tests/test_cincc_args.py
           tests/test_features_native_import.py
           tests/test_no_go_cli.py
           tests/test_isa_single_source.py
+
+  cross-run:
+    name: 机器码产物真实执行 (x86_64-linux 本机 / aarch64-linux qemu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: codecin/native/go.mod
+          cache: true
+          cache-dependency-path: codecin/native/go.mod
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+      - name: 从源码构建 cincc
+        working-directory: codecin/native
+        run: go build -trimpath -o cincc ./cmd/cincc
+      - name: 安装 qemu-user-static (执行 aarch64 产物)
+        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
+      # 这两个目标此前在 CI 里只编译不执行; 这里把它们真跑起来。
+      - name: 真实执行 x86_64-linux 与 aarch64-linux 产物
+        run: python -m pytest -q tests/test_cincc_cross_run.py
 
   registry:
     name: pic registry (Python)

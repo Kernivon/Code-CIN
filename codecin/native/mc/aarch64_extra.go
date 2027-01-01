@@ -98,17 +98,18 @@ func (a *a8) a64ArgAt() {
 
 	if a.isDarwin() {
 		a.ldr(11, a64Regs, scrArgc) // argc
-		a.ldr(12, a64Regs, scrArgv) // argv
+		a.ldr(12, a64Regs, scrArgv) // argv (&argv[0])
+		a.addImm(12, 12, 8)         // &argv[1]: CIN 的 arg(0) 是第一个真实参数
 	} else {
 		a.ldr(11, a64Regs, scrArgSp)
-		a.addImm(12, 11, 8) // argv = sp + 8
-		a.ldr(11, 11, 0)    // argc = [sp]
+		a.addImm(12, 11, 16) // &argv[1] = sp + 8 + 8
+		a.ldr(11, 11, 0)     // argc = [sp]
 	}
 	a.subImm(11, 11, 1) // count = argc - 1
 	a.cmpReg(9, 11)
 	jHigh := a.phBC(condGE) // i >= count -> 空串
 
-	// argv[i] 是一个宿主指针 (指向初始栈上的 C 字符串)
+	// 第 i 个真实参数 = argv[i+1] (初始栈上的 C 字符串, 宿主指针)
 	a.movImm(13, 8)
 	a.mulReg(14, 9, 13)
 	a.addReg(14, 12, 14)
@@ -227,7 +228,8 @@ func (a *a8) a64ReadLine() {
 	a.emitMalloc()
 	a.loadRegTo(12, 0)
 	a.addReg(13, a64VMB, 12) // dst 宿主指针
-	a.ldr(10, a64Regs, scrLinePos)
+	// 注意: x10 仍保存着本行的起始下标; scrLinePos 此时已经是「下一行起点」,
+	// 不能从那里再读 (否则每行都会错位成下一行)。
 	a.addImm(11, a64Regs, a64LineBufOff)
 	a.addReg(11, 11, 10) // src 宿主指针
 	a.movReg(14, 21)
@@ -371,7 +373,9 @@ func (a *a8) a64MemInfo() error {
 	a.str(9, a64Regs, scrOutPtr)
 
 	a.a64AppendLiteral(`{"total_kb":`)
-	a.loadReg(7)
+	// emitITOA 从 VM 寄存器 R0 读整数, 所以先把值放回 R0 槽
+	a.ldr(9, a64Regs, 7*8)
+	a.storeRegFrom(9, 0)
 	a.emitITOA()
 	a.a64AppendCStringFromX0()
 	a.a64AppendLiteral(`,"free_kb":`)
@@ -382,8 +386,7 @@ func (a *a8) a64MemInfo() error {
 	a.mulReg(9, 9, 10)
 	a.movImm(12, 10)
 	a.lsrv(9, 9, 12)
-	a.storeRegFrom(9, 7)
-	a.loadReg(7)
+	a.storeRegFrom(9, 0)
 	a.emitITOA()
 	a.a64AppendCStringFromX0()
 	a.a64AppendLiteral(`}`)

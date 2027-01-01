@@ -82,11 +82,11 @@ func (e *Encoder) linArgAt() {
 	e.raw(0x0F, 0x83)          // jae 越界 -> 空串
 	jHigh := e.imm32Pos()
 
-	// argv = rsp + 8; 参数 i 在 argv[i] = [rsp + 8 + 8*i]
+	// argv[0] 是程序路径; CIN 的 arg(0) 是第一个真实参数 -> 取 argv[i+1]
 	e.linMovAbsRAX(linEntrySp)    // rax = rsp
-	e.raw(0x48, 0x8D, 0x50, 0x08) // lea rdx, [rax+8]  (argv)
+	e.raw(0x48, 0x8D, 0x50, 0x10) // lea rdx, [rax+16] (&argv[1])
 	e.loadReg(7)                  // rax = i
-	e.raw(0x48, 0x8B, 0x34, 0xC2) // mov rsi, [rdx + rax*8]  (argv[i])
+	e.raw(0x48, 0x8B, 0x34, 0xC2) // mov rsi, [rdx + rax*8]  (argv[i+1])
 	// 计算长度 (rsi 是宿主指针)
 	e.raw(0x48, 0x31, 0xC9) // xor rcx, rcx
 	lenLoop := len(e.code)
