@@ -1958,7 +1958,7 @@ struct 缺陷与两处**同一程序两条路径结论不同**的分歧，并把
 
 ### 变更 (Changed)
 
-- **文档站迁至独立仓库** [Code-CIN-Docs](https://github.com/ByUsiStudio/Code-CIN-Docs)：
+- **文档站迁至独立仓库** [Code-CIN-Docs](https://github.com/Kernivon/Code-CIN-Docs)：
   本仓库不再内嵌 `docs/` 子模块（`.gitmodules` 不再使用），README 相应改为单独克隆；
   ISA 指令表文档一致性由文档仓库自己保证（`script/gen_isa_docs.py` 保留为生成器）。
 - **CI 适配 Node 20 下线**（GitHub 于 2026-09-23 移除 Node 20 运行时）：工作流里

@@ -32,7 +32,7 @@ __all__ = [
 ]
 
 #: GitHub Releases (预编译原生库下载地址)。
-RELEASES_URL = 'https://github.com/ByUsiStudio/Code-CIN/releases'
+RELEASES_URL = 'https://github.com/Kernivon/Code-CIN/releases'
 #: Go 官方下载页 (所有平台的兜底指引)。
 GO_DOWNLOAD_URL = 'https://go.dev/dl/'
 

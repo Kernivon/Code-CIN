@@ -100,7 +100,7 @@ if [ -n "$(ls -A .)" ]; then
             success "用户选择清空目录"
             find . -mindepth 1 -delete
             success "目录已清空"
-            git clone https://gitee.com/byusistudio/codecin .
+            git clone https://gitee.com/Kernivon/codecin .
             if [ $? -ne 0 ]; then
                 error "克隆失败"
                 exit 1
@@ -112,7 +112,7 @@ if [ -n "$(ls -A .)" ]; then
     fi
 else
     info "目录为空，直接克隆"
-    git clone https://gitee.com/byusistudio/codecin .
+    git clone https://gitee.com/Kernivon/codecin .
     if [ $? -ne 0 ]; then
         error "克隆失败"
         exit 1

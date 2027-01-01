@@ -17,7 +17,7 @@ EXT = {"Windows": ".dll", "Darwin": ".dylib"}.get(platform.system(), ".so")
 LIB_NAMES = ["libcodecin_native" + EXT, "codecin_native" + EXT]
 
 #: 预编译原生库下载页 (codecin.environment.RELEASES_URL 的兜底值)。
-DEFAULT_RELEASES_URL = "https://github.com/ByUsiStudio/Code-CIN/releases"
+DEFAULT_RELEASES_URL = "https://github.com/Kernivon/Code-CIN/releases"
 
 
 def _releases_url() -> str:

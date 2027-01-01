@@ -75,13 +75,13 @@ import "hello::1.0.0:*"        // 指定版本的全部公开模块
 ## 文档
 
 **官方文档站**位于独立仓库
-[Code-CIN-Docs](https://github.com/ByUsiStudio/Code-CIN-Docs) (VitePress +
+[Code-CIN-Docs](https://github.com/Kernivon/Code-CIN-Docs) (VitePress +
 vitepress-plugin-tabs); 线上站点即由该仓库构建。本仓库**不含** `docs/`:
 `.gitmodules` 已移除 (它与索引长期不一致, `git submodule status` 一直是空的),
 `docs/` 也已整体写进 `.gitignore`。需要本地预览时请**单独克隆该仓库**:
 
 ```bash
-git clone https://github.com/ByUsiStudio/Code-CIN-Docs.git
+git clone https://github.com/Kernivon/Code-CIN-Docs.git
 cd Code-CIN-Docs
 npm install
 npm run docs:dev                           # 本地预览 (http://localhost:5173)
@@ -96,14 +96,14 @@ npm run docs:build                         # 构建静态站点到 .vitepress/di
 `tools/` (日志/性能)、`reference/` (ISA 编码表/寄存器与内存/Python API/更新日志)、
 `dev/` (项目结构/构建/测试/打包/扩展/贡献)。
 
-仓库的开发用文档**全部在独立仓库** [Code-CIN-Docs](https://github.com/ByUsiStudio/Code-CIN-Docs)
+仓库的开发用文档**全部在独立仓库** [Code-CIN-Docs](https://github.com/Kernivon/Code-CIN-Docs)
 (不进站点, 供源码树内直接查阅):
 
 | 文档 | 说明 |
 |------|------|
-| [指令集参考 (ISA)](https://github.com/ByUsiStudio/Code-CIN-Docs/blob/main/ISA.md) | 由 `codecin/isa.py` 自动生成的逐条指令表 (唯一真源; 站点版为 `reference/isa.md`) |
-| [开发者编译文档 (BUILDING)](https://github.com/ByUsiStudio/Code-CIN-Docs/blob/main/BUILDING.md) | 环境搭建、Go 原生库编译、构建产物、打包、日志系统、扩展指南 |
-| [CIN 编程指南 (CIN_GUIDE)](https://github.com/ByUsiStudio/Code-CIN-Docs/blob/main/CIN_GUIDE.md) | CIN 高级语言完整语法：类型/函数/struct/数组/字符串/内建函数 |
+| [指令集参考 (ISA)](https://github.com/Kernivon/Code-CIN-Docs/blob/main/ISA.md) | 由 `codecin/isa.py` 自动生成的逐条指令表 (唯一真源; 站点版为 `reference/isa.md`) |
+| [开发者编译文档 (BUILDING)](https://github.com/Kernivon/Code-CIN-Docs/blob/main/BUILDING.md) | 环境搭建、Go 原生库编译、构建产物、打包、日志系统、扩展指南 |
+| [CIN 编程指南 (CIN_GUIDE)](https://github.com/Kernivon/Code-CIN-Docs/blob/main/CIN_GUIDE.md) | CIN 高级语言完整语法：类型/函数/struct/数组/字符串/内建函数 |
 
 > 这些文件不在本仓库内: 需要时单独 `git clone` 上述文档仓库即可。
 
@@ -280,7 +280,7 @@ pie title Code CIN 指令集组成
 ```
 
 > 指令总数与分组由 `python script/gen_isa_docs.py` 依据 `codecin/isa.py` 自动生成/校验;
-> 完整的逐条指令表见 [ISA.md](https://github.com/ByUsiStudio/Code-CIN-Docs/blob/main/ISA.md)
+> 完整的逐条指令表见 [ISA.md](https://github.com/Kernivon/Code-CIN-Docs/blob/main/ISA.md)
 > (文档站已在独立仓库)。ARM64 的 WFE/WFI/SEV 无事件模型, 语义等同 NOP。
 
 ### 指令分类
@@ -449,14 +449,14 @@ codecin --version
 > 运行时**必须有该动态库**: 缺失时报 `CPUSimulatorError` 并提示重建, **没有解释器回退路径**
 > (用 `CODECIN_SKIP_NATIVE=1 pip install codecin` 可显式跳过安装期编译, 但运行前仍需自行构建)。
 > 不想本地编译的话, 也可以直接从
-> [Release](https://github.com/ByUsiStudio/Code-CIN/releases) 下载对应平台/架构的
+> [Release](https://github.com/Kernivon/Code-CIN/releases) 下载对应平台/架构的
 > 预编译原生库放进包目录, 详见 [构建文档 · 6.3](docs/BUILDING.md#63-预编译原生库资产-x64-与-arm64)。
 
 **手动（源码树）**
 
 1. 克隆项目:
    ```
-   git clone https://github.com/ByUsiStudio/code-cin.git
+   git clone https://github.com/Kernivon/code-cin.git
    cd code-cin
    ```
 
@@ -487,7 +487,7 @@ ruff check codecin cpu.py script tests
 一个 `integration` 作业会**真实编译原生库**后跑全量测试 (带覆盖率门槛),
 以及一个 `dist` 作业断言 wheel/sdist 里确实带有内置标准库。
 完整逐条指令表由 `script/gen_isa_docs.py` 从 `codecin/isa.py` 生成到文档仓库
-([ISA.md](https://github.com/ByUsiStudio/Code-CIN-Docs/blob/main/ISA.md))。
+([ISA.md](https://github.com/Kernivon/Code-CIN-Docs/blob/main/ISA.md))。
 
 ### 执行路径
 
@@ -1038,8 +1038,8 @@ flowchart LR
 |------|------|
 | 开发组织 | Kernivon |
 | 主要开发者 | 北啊呢 |
-| 邮箱 | admin@byusistudio.fun |
-| GitHub | github.com/ByUsiStudio/codecin |
+| 邮箱 | admin@Kernivon.fun |
+| GitHub | github.com/Kernivon/codecin |
 
 ---
 

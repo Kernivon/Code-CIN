@@ -1,3 +1,3 @@
 @echo off
 vsce package
-start https://marketplace.visualstudio.com/manage/publishers/byusistudio
+start https://marketplace.visualstudio.com/manage/publishers/Kernivon
