@@ -30,9 +30,41 @@ func runAArch64(t *testing.T, prog *ir.Program) *a64CPU {
 		base:  0x100000000,
 		sp:    0x200000000,
 	}
+	setupEntryArgs(cpu, nil)
 	cpu.mem.write(baseAddr, img)
 	cpu.run(50_000_000)
 	return cpu
+}
+
+// setupEntryArgs 在入口栈上摆好 argc/argv, 模拟内核 (Linux) / dyld (Darwin):
+//
+//	Linux : [sp] = argc, sp+8 起是 argv 指针数组
+//	Darwin: x0 = argc, x1 = argv
+func setupEntryArgs(cpu *a64CPU, args []string) {
+	if len(args) == 0 {
+		args = []string{"prog"}
+	}
+	base := cpu.sp + 0x100
+	ptrs := make([]uint64, 0, len(args))
+	off := uint64(0)
+	for _, a := range args {
+		p := base + off
+		for i := 0; i < len(a); i++ {
+			cpu.mem.set8(p+uint64(i), a[i])
+		}
+		cpu.mem.set8(p+uint64(len(a)), 0)
+		ptrs = append(ptrs, p)
+		off += uint64(len(a)) + 1
+	}
+	cpu.mem.set64(cpu.sp, uint64(len(args)))
+	for i, ptr := range ptrs {
+		cpu.mem.set64(cpu.sp+8+uint64(i*8), ptr)
+	}
+	cpu.mem.set64(cpu.sp+8+uint64(len(args)*8), 0)
+	if cpu.darwinMode {
+		cpu.x[0] = uint64(len(args))
+		cpu.x[1] = cpu.sp + 8
+	}
 }
 
 // runEngine 用 Go 引擎执行同一份 IR, 作为语义基准。
@@ -83,8 +115,10 @@ func TestAArch64ELFHeader(t *testing.T) {
 	}
 	w := uint32(img[a64EntryOff]) | uint32(img[a64EntryOff+1])<<8 |
 		uint32(img[a64EntryOff+2])<<16 | uint32(img[a64EntryOff+3])<<24
-	if w&0xFFE0001F != 0xD2800000 {
-		t.Fatalf("入口指令不是 MOVZ: %#x", w)
+	// 入口第一条指令是序言开头的 "mov x21, sp" (ADD X21, SP, #0), 用来保存
+	// argc/argv 所在的入口栈指针 (SYS 129/130 需要它)。
+	if w != 0x910003F5 {
+		t.Fatalf("入口指令不是 mov x21, sp: %#x", w)
 	}
 }
 

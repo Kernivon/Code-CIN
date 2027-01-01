@@ -471,6 +471,20 @@ func (a *a8) sysCall(id int64) error {
 		a.movReg(0, 9)
 		a.movz(1, 0, 0)
 		a.sys(101, 240) // nanosleep
+	case 93:
+		return a.a64CpuCount()
+	case 94: // ARCHNAME (与引擎 GOARCH 一致)
+		a.emitCString("arm64")
+	case 95:
+		return a.a64MemInfo()
+	case 96:
+		return a.a64IsAndroid()
+	case 129:
+		a.a64ArgCount()
+	case 130:
+		a.a64ArgAt()
+	case 131:
+		a.a64ReadLine()
 	case 137: // ALLOCFRAME
 		a.ldr(9, a64Regs, 32*8)
 		a.ldr(10, a64Regs, 0)

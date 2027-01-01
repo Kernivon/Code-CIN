@@ -93,6 +93,10 @@ type a64CPU struct {
 	ms         int64
 	cwd        string
 	darwinMode bool
+	// 命令行/标准输入模拟 (入口栈由 setupEntryArgs 摆好)
+	stdin    []byte
+	stdinPos int
+	numCPU   int
 }
 
 func (e *a64CPU) reg(i int) uint64 {
@@ -628,7 +632,18 @@ func (e *a64CPU) syscall() {
 	case 63, 3: // read
 		fd := int(e.x[0])
 		n := int(e.x[2])
-		if f, ok := e.files[fd]; ok && f.f != nil {
+		if fd == 0 && e.stdin != nil {
+			avail := len(e.stdin) - e.stdinPos
+			if avail < 0 {
+				avail = 0
+			}
+			if avail > n {
+				avail = n
+			}
+			e.mem.write(e.x[1], e.stdin[e.stdinPos:e.stdinPos+avail])
+			e.stdinPos += avail
+			e.x[0] = uint64(avail)
+		} else if f, ok := e.files[fd]; ok && f.f != nil {
 			b := make([]byte, n)
 			got, _ := f.f.Read(b)
 			e.mem.write(e.x[1], b[:got])
@@ -717,6 +732,50 @@ func (e *a64CPU) syscall() {
 		e.getdents(19, 16, 18)
 	case 344: // getdirentries64 (darwin)
 		e.getdents(21, 16, 20)
+	case 123: // sched_getaffinity (linux): x0=pid, x1=len, x2=mask
+		n := e.numCPU
+		if n <= 0 {
+			n = 4
+		}
+		size := int(e.x[1])
+		for i := 0; i < n && i/8 < size; i++ {
+			cur := e.mem.u8(e.x[2] + uint64(i/8))
+			e.mem.set8(e.x[2]+uint64(i/8), cur|1<<uint(i%8))
+		}
+		e.x[0] = 0
+	case 179: // sysinfo (linux)
+		p := e.x[0]
+		for i := 0; i < 120; i++ {
+			e.mem.set8(p+uint64(i), 0)
+		}
+		e.mem.set64(p+32, 8<<30) // totalram
+		e.mem.set64(p+40, 4<<30) // freeram
+		e.mem.set32(p+104, 1)    // mem_unit = 1 字节
+		e.x[0] = 0
+	case 48: // faccessat (linux): x1 = path
+		if _, err := os.Stat(e.readCStr(e.x[1])); err == nil {
+			e.x[0] = 0
+		} else {
+			e.x[0] = ^uint64(0)
+		}
+	case 33: // access (darwin): x0 = path
+		if _, err := os.Stat(e.readCStr(e.x[0])); err == nil {
+			e.x[0] = 0
+		} else {
+			e.x[0] = ^uint64(0)
+		}
+	case 202: // sysctl (darwin): x0=mib, x1=namelen, x2=oldp, x3=oldlenp
+		if e.mem.u32(e.x[0]) == 6 && e.mem.u32(e.x[0]+4) == 3 { // CTL_HW, HW_NCPU
+			n := e.numCPU
+			if n <= 0 {
+				n = 4
+			}
+			e.mem.set32(e.x[2], uint32(n))
+			e.mem.set64(e.x[3], 4)
+			e.x[0] = 0
+		} else {
+			e.x[0] = ^uint64(0)
+		}
 	case 113: // clock_gettime
 		now := time.Now()
 		e.mem.set64(e.x[1], uint64(now.Unix()))

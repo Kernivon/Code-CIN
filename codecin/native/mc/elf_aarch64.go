@@ -72,9 +72,14 @@ func CheckAArch64ELF(img []byte) error {
 	if e := le.Uint64(img[24:]); e != want {
 		return fmt.Errorf("e_entry=%#x, 期望 %#x", e, want)
 	}
-	// 入口的第一条指令必须是 4 字节对齐的合法 A64 指令 (低两位为 0)
-	if w := binary.LittleEndian.Uint32(img[a64EntryOff:]); w&0x3 != 0 {
-		return fmt.Errorf("入口指令未对齐: %#x", w)
+	// 入口地址必须 4 字节对齐, 且入口处至少有 4 字节 (一条指令)。
+	// 注意: 之前这里检查的是**指令字的低两位**, 那是个 bug —— A64 很多指令的
+	// 低位属于 Rd/Rt 字段, 例如 ADD X21, SP, #0 = 0x910003F5 低两位就是 01。
+	if uint64(a64EntryOff)%4 != 0 || (baseAddr+a64EntryOff)%4 != 0 {
+		return fmt.Errorf("入口地址未 4 字节对齐: %#x", uint64(baseAddr+a64EntryOff))
+	}
+	if len(img) < a64EntryOff+4 {
+		return fmt.Errorf("入口处不足一条指令")
 	}
 	return nil
 }

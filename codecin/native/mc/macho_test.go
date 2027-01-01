@@ -51,6 +51,7 @@ func runAArch64Darwin(t *testing.T, prog *ir.Program) *a64CPU {
 		sp:         0x200000000000,
 		darwinMode: true,
 	}
+	setupEntryArgs(cpu, nil)
 	cpu.mem.write(machTextVAddr, img)
 	cpu.runFrom(machTextVAddr+machoEntryOff(t, img), 50_000_000)
 	return cpu

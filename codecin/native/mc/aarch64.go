@@ -376,7 +376,13 @@ func (a *a8) outStr(addr int64, n int) error {
 
 // prologue 分配 VM 内存并摆放初始状态。
 func (a *a8) prologue(writes []ir.DataWrite) error {
-	a.movz(0, 0, 0) // addr = NULL
+	// 入口状态先存进临时寄存器 (a64Regs 还没就绪):
+	//   Linux : sp 指向 argc/argv (sp+8 = argv)
+	//   Darwin: x0 = argc, x1 = argv (Apple arm64 入口约定)
+	a.addImm(21, 31, 0) // mov x21, sp
+	a.movReg(22, 0)     // x22 = x0
+	a.movReg(23, 1)     // x23 = x1
+	a.movz(0, 0, 0)     // addr = NULL
 	a.movImm(1, a64MemSize)
 	a.movz(2, 3, 0) // PROT_READ|PROT_WRITE
 	if a.isDarwin() {
@@ -392,6 +398,14 @@ func (a *a8) prologue(writes []ir.DataWrite) error {
 	a.movReg(a64VMB, 0)
 	// x19 = 寄存器组基址 (VM 高端保留区), 不放在 VM 偏移 0 —— 那里是静态数据。
 	a.addImmBig(a64Regs, a64VMB, int64(a64RegBank))
+
+	// 把入口状态落到寄存器组区的保留槽 (SYS 129/130 用)
+	if a.isDarwin() {
+		a.str(22, a64Regs, scrArgc)
+		a.str(23, a64Regs, scrArgv)
+	} else {
+		a.str(21, a64Regs, scrArgSp)
+	}
 
 	// 静态数据: 映像 (dataVAddr + addr) -> VM (x20 + addr)
 	for _, wt := range writes {
