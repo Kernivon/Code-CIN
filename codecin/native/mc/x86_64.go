@@ -1826,6 +1826,12 @@ func encodeWith(p *ir.Program, e *Encoder) ([]byte, error) {
 				e.storeReg(0)
 			case 58: // DIRLIST(path=R0) -> 换行分隔的条目
 				e.linDirList()
+			case 80: // PATHJOIN(dir=R0, name=R1)
+				e.linPathJoin()
+			case 81: // PATHBASENAME(path=R0)
+				e.linPathBasename()
+			case 82: // PATHDIRNAME(path=R0)
+				e.linPathDirname()
 			case 83: // PATHABS(path=R0)
 				e.linPathAbs()
 			case 84: // FILECOPY(src=R0, dst=R1)
