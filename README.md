@@ -2,7 +2,7 @@
 
 ---
 
-**Code CIN - ByUsi Studio**
+**Code CIN - Kernivon**
 
 **开发者: 北啊呢**
 
@@ -1036,7 +1036,7 @@ flowchart LR
 
 | 角色 | 信息 |
 |------|------|
-| 开发组织 | ByUsi Studio |
+| 开发组织 | Kernivon |
 | 主要开发者 | 北啊呢 |
 | 邮箱 | admin@byusistudio.fun |
 | GitHub | github.com/ByUsiStudio/codecin |
@@ -1060,4 +1060,4 @@ flowchart LR
 
 ---
 
-Made with love by ByUsi Studio
+Made with love by Kernivon

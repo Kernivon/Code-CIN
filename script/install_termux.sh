@@ -66,7 +66,7 @@ pkg install -y termux-api || warning "termux-api 安装失败 (可选; 另需安
 finish_step "安装基础工具"
 
 step_func "创建工作目录"
-WORK_DIR="$HOME/.ByUsi Studio/Code CIN"
+WORK_DIR="$HOME/.Kernivon/Code CIN"
 mkdir -p "$WORK_DIR"
 cd "$WORK_DIR"
 success "工作目录: $(pwd)"

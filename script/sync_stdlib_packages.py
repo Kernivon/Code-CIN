@@ -96,7 +96,7 @@ def render_manifest(name: str, description: str, version: str) -> bytes:
         "version": version,
         "description": description,
         "license": "MIT",
-        "authors": ["ByUsi Studio"],
+        "authors": ["Kernivon"],
         "entry": f"src/{name}.cin",
         "repo": REPO_URL,
         "keywords": ["codecin", "stdlib", name],

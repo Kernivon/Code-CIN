@@ -1,5 +1,5 @@
 __version__ = "8.2.0"
-__author__ = "ByUsi Studio"
+__author__ = "Kernivon"
 
 from .config import Config
 from .cpu import CPU
