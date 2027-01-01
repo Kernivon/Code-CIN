@@ -79,7 +79,7 @@ aotout/
 /registry/.pytest_cache/
 
 # ====================== 其他临时 ======================
-/.*/
+/.workbuddy/
 !/.github/*
 *.exe
 /codecin/native/cincc
