@@ -5,6 +5,77 @@
 
 ---
 
+## [8.3.0] - 2027-01-01
+
+### 发布说明 (Release 8.3.0)
+
+8.2.0 把 `SYS 83`、`93–96`、`129–131` 实现在了 `x86_64-windows` 上；8.3.0 把它们
+补齐到另外三个目标：`x86_64-linux`、`aarch64-linux`、`aarch64-darwin`。至此四个
+目标的机器码产物都支持命令行参数（`arg_count` / `arg`）、标准输入（`input_str`）
+与宿主信息（`cpu_count` / `arch_name` / `mem_info` / `is_android`），`gostd.cin`
+在四个目标上都能编译，四目标内置库矩阵统一为 **36/41**（剩余 `ffi` / `gui` /
+`key` / `net` / `termux` 五个是网络/图形/控制台/FFI 能力）。
+
+同时给 CI 加了 `cross-run` 作业：`x86_64-linux` 产物在本机真实执行、
+`aarch64-linux` 产物走 `qemu-aarch64-static` 执行，并与预期输出逐行核对。
+此前这两个目标的机器码在 CI 里只编译、从未执行过。
+
+### 新增 (Added)
+
+- **`x86_64-linux` 的 `SYS 93–96` / `129–131`**: 入口 `rsp` 在序言最开头保存为
+  `argc/argv` 的来源；`arg_count` 返回 `argc - 1`（不含程序名）；`arg(i)` 把初始栈
+  上的 C 字符串复制到 VM 堆（越界/负数返回空串）；`input_str()` 用 `read(0, …)`
+  并维护行缓冲状态（一次 read 读进多行时逐行返回，去掉行尾 `\r\n`，EOF 返回空串）；
+  `cpu_count` 用 `sched_getaffinity` 位图计数；`arch_name` 返回 `amd64`；
+  `mem_info` 用 `sysinfo` 拼出与引擎同格式的 JSON；`is_android` 检查
+  `/system/build.prop`。
+- **`aarch64-linux` / `aarch64-darwin` 的同一批功能号**: Linux 入口从 `sp` 读
+  `argc/argv`，Darwin 按 Apple arm64 约定从 `x0`/`x1` 读；`readline` 走
+  `read`（Linux 63 / Darwin 3）；`cpu_count` 在 Linux 用 `sched_getaffinity`、
+  在 Darwin 用 `sysctl hw.ncpu`；`mem_info` 在 Linux 用 `sysinfo`（macOS 上引擎
+  本身读不到 `/proc/meminfo`，机器码与引擎一致返回零值 JSON）；`is_android` 在
+  Linux 用 `faccessat`、Darwin 用 `access`。`arch_name` 两个目标都返回 `arm64`。
+- **CI 的 `cross-run` 作业** 与 `tests/test_cincc_cross_run.py`: 编译覆盖算术/循环/
+  字符串/参数/标准输入/宿主信息的探针程序，x86-64 本机直接运行、arm64 用
+  `qemu-aarch64-static` 运行，核对输出与退出码。本地无对应执行环境时自动 skip。
+- **AArch64 模拟器测试** (`aarch64_extra_test.go`): 给测试用解释器补上了
+  `stdin`、`sched_getaffinity`、`sysinfo`、`faccessat`、`access`、`sysctl` 的模拟，
+  以及入口栈/寄存器的摆法，对 Linux 与 Darwin 两种模式各验证参数、标准输入与宿主
+  信息输出。
+
+### 修复 (Fixed)
+
+- **`CheckAArch64ELF` 的「入口指令未对齐」检查是错的**: 它检查的是指令字低两位,
+  而 A64 很多指令的低位属于 `Rd/Rt` 字段（例如序言开头的 `ADD X21, SP, #0` =
+  `0x910003F5`，低两位就是 01）。现在改为检查入口**地址**的 4 字节对齐。
+- **`arg(i)` 在 Linux 上取到了程序名**: `argv` 指针指向 `argv[0]`，CIN 的 `arg(0)`
+  应是第一个真实参数，应从 `argv[1]` 起算（x86-64 与 AArch64 都修了）。
+- **AArch64 `input_str()` 首行错位**: 扫描后先把「下一行起点」写进了状态槽，复制
+  时又从状态槽读起始位置，拿到的已经是下一行，结果第一行返回成第二行内容。改为
+  复制时使用寄存器里保存的本行起点。
+- **AArch64 `mem_info()` 数字变成指针值**: `emitITOA` 从 VM 寄存器 R0 读整数，而
+  代码只把值放进了机器寄存器 x0，结果转成十进制的是输出缓冲的地址。改为先把值
+  写回 R0 槽再调用。
+- **满负载下工具链探测超时被误判成「没有 C 编译器」**: `toolchain.probe` 的
+  `-dumpmachine` / `--version` 超时从 10s 放宽到 30s（整套用例跑的时候机器同时在
+  跑 clang/go 构建，曾导致 `test_build_host_executable` 偶发失败）。
+- **WSL 不可用时 TCP/UDP 用例假失败**: `test_cincc_tcp/udp_against_echo_server`
+  只用 `shutil.which("wsl")` 判断「能否运行 ELF」，但 WSL 发行版挂载失败时
+  `wsl.exe` 仍在、任何命令都返回非零。现在先 `wsl -e echo ok` 实测，不通则 skip。
+- **`mkn build --native` 在 Windows 上仍绕道 WSL 跑 `target/app-0.1.0.exe`**:
+  产物已经是本机 PE，直接执行即可（之前的用例因此必失败）。
+- **`x86_64_linux.go` 被 Go 当作 `_linux` 构建约束文件**: 在 Windows 上根本不参与
+  编译（构建直接报未定义符号）；改名为 `x86_64_linhost.go`。
+
+### 变更 (Changed)
+
+- **四目标内置库矩阵统一为 36/41**: `gostd.cin` 在四个目标上都能编译通过；
+  剩余 5 个库（`ffi` / `gui` / `key` / `net` / `termux`）缺对应的机器码功能号。
+- **`mem_info()` 的 `free_kb` 口径**: Linux 机器码用 `sysinfo.freeram`，引擎读
+  `/proc/meminfo` 的 `MemAvailable`，两者含义略有差别（总量一致）。
+- **能力矩阵与 roadmap 同步**: `docs/runtime/targets.md` 的功能号表把 `93–96` 与
+  `129–131` 标为四目标均已支持，并写明各目标的入口约定与验证方式。
+
 ## [8.2.0] - 2026-11-28
 
 ### 发布说明 (Release 8.2.0)
