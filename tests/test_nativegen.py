@@ -120,7 +120,7 @@ FS = ('function main() -> int {\n'
 
 
 NET = ('function main() -> int {\n'
-      '    int fd = tcp_dial("127.0.0.1", 46123)\n'
+      '    int fd = tcp_dial("127.0.0.2", 46123)\n'
       '    tcp_send(fd, "ping", 4)\n'
       '    int buf[64]\n'
       '    int n = tcp_recv(fd, buf, 64)\n'
@@ -133,8 +133,11 @@ NET = ('function main() -> int {\n'
 SRV = ('import socket\n'
        's = socket.socket()\n'
        's.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n'
-       's.bind(("127.0.0.1", 46123))\n'
+       # 不用 127.0.0.1: x86-64 Linux 机器码曾把 IPv4 字节写错地址,
+       # localhost 恰好仍能连通; 换一个回环地址才能暴露 host 被忽略。
+       's.bind(("127.0.0.2", 46123))\n'
        's.listen(1)\n'
+       'open("srv_ready", "w").close()\n'
        'c, _ = s.accept()\n'
        'd = c.recv(64)\n'
        'c.sendall(d.upper())\n'
@@ -144,7 +147,7 @@ SRV = ('import socket\n'
 
 UDP = ('function main() -> int {\n'
       '    int fd = udp_open(0)\n'
-      '    int sent = udp_sendto(fd, "127.0.0.1", 46203, "ping", 4)\n'
+      '    int sent = udp_sendto(fd, "127.0.0.2", 46203, "ping", 4)\n'
       '    int buf[64]\n'
       '    int n = udp_recvfrom(fd, buf, 64, 0)\n'
       '    println(sent)\n'
@@ -157,7 +160,8 @@ UDP = ('function main() -> int {\n'
 UDP_SRV = ('import socket\n'
            's = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n'
            's.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n'
-           's.bind(("127.0.0.1", 46203))\n'
+           's.bind(("127.0.0.2", 46203))\n'
+           'open("srv_ready", "w").close()\n'
            'data, addr = s.recvfrom(64)\n'
            's.sendto(data.upper(), addr)\n'
            's.close()\n')
@@ -180,8 +184,12 @@ def test_cincc_udp_against_echo_server(workdir):
     assert cli.main([src, "--native-out", built, "--log-level", "ERROR"]) == 0
     base = to_linux_path(built)
     d = base.rsplit("/", 1)[0]
-    script = (f"cd '{d}' && (python3 srv.py &) ; sleep 1; timeout 5 '{base}'; "
-              f"echo rc=$?")
+    # 等服务器真正 bind/recvfrom 就绪, 不用固定 sleep: 全量测试机器负载高时
+    # 1 秒不够, 客户端先发出去的 UDP 包会被内核丢掉, 随后一直等回包直到超时。
+    script = (f"cd '{d}' && rm -f srv_ready && (python3 srv.py >srv.log 2>&1 &) ; "
+              f"i=0; while [ ! -f srv_ready ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done; "
+              f"if [ ! -f srv_ready ]; then cat srv.log >&2; exit 1; fi; "
+              f"timeout 5 '{base}'; echo rc=$?")
     out = subprocess.run(wsl + ["sh", "-c", script],
                          capture_output=True, text=True)
     assert "1196312912" in out.stdout
@@ -204,8 +212,10 @@ def test_cincc_tcp_against_echo_server(workdir):
     assert cli.main([src, "--native-out", built, "--log-level", "ERROR"]) == 0
     base = to_linux_path(built)
     d = base.rsplit("/", 1)[0]
-    script = (f"cd '{d}' && (python3 srv.py &) ; sleep 1; "
-              f"'{base}'; echo rc=$?")
+    script = (f"cd '{d}' && rm -f srv_ready && (python3 srv.py >srv.log 2>&1 &) ; "
+              f"i=0; while [ ! -f srv_ready ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done; "
+              f"if [ ! -f srv_ready ]; then cat srv.log >&2; exit 1; fi; "
+              f"timeout 5 '{base}'; echo rc=$?")
     out = subprocess.run(wsl + ["sh", "-c", script],
                          capture_output=True, text=True)
     assert "4" in out.stdout

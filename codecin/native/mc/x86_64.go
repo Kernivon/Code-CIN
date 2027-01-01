@@ -1882,7 +1882,7 @@ func encodeWith(p *ir.Program, e *Encoder) ([]byte, error) {
 				e.imm32(int32(ipLoop - (len(e.code) + 4)))
 				ipDotAddr := len(e.code)
 				e.patchRel(ipDot, ipDotAddr)
-				e.raw(0x42, 0x88, 0x44, 0x0F, 0x04) // mov [rdi+r9+4], al
+				e.raw(0x4A, 0x88, 0x44, 0x0F, 0x04) // mov [rdi+r9+4], al
 				e.raw(0x49, 0xFF, 0xC1)             // inc r9
 				e.raw(0x31, 0xC0)                   // xor eax, eax
 				e.raw(0x48, 0xFF, 0xC6)
@@ -1890,7 +1890,7 @@ func encodeWith(p *ir.Program, e *Encoder) ([]byte, error) {
 				e.imm32(int32(ipLoop - (len(e.code) + 4)))
 				ipEndAddr := len(e.code)
 				e.patchRel(ipEnd, ipEndAddr)
-				e.raw(0x42, 0x88, 0x44, 0x0F, 0x04) // 最后一节
+				e.raw(0x4A, 0x88, 0x44, 0x0F, 0x04) // 最后一节
 				// socket(AF_INET, SOCK_STREAM, 0)
 				e.raw(0xB8)
 				e.imm32(41)
@@ -2087,7 +2087,7 @@ func encodeWith(p *ir.Program, e *Encoder) ([]byte, error) {
 				e.imm32(int32(ipLoop2 - (len(e.code) + 4)))
 				ipDot2Addr := len(e.code)
 				e.patchRel(ipDot2, ipDot2Addr)
-				e.raw(0x42, 0x88, 0x44, 0x0F, 0x04)
+				e.raw(0x4A, 0x88, 0x44, 0x0F, 0x04)
 				e.raw(0x49, 0xFF, 0xC1)
 				e.raw(0x31, 0xC0)
 				e.raw(0x48, 0xFF, 0xC6)
@@ -2095,7 +2095,7 @@ func encodeWith(p *ir.Program, e *Encoder) ([]byte, error) {
 				e.imm32(int32(ipLoop2 - (len(e.code) + 4)))
 				ipEnd2Addr := len(e.code)
 				e.patchRel(ipEnd2, ipEnd2Addr)
-				e.raw(0x42, 0x88, 0x44, 0x0F, 0x04)
+				e.raw(0x4A, 0x88, 0x44, 0x0F, 0x04)
 				// sendto(fd, buf, len, 0, sa, 16)
 				e.loadReg(7)
 				e.raw(0x48, 0x89, 0xC7) // rdi = fd
