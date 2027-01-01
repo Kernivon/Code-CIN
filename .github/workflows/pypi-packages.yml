@@ -68,9 +68,6 @@ jobs:
           - os: macos-15
             slug: macos-arm64
             plat-name: macosx_11_0_arm64
-          - os: macos-15-intel
-            slug: macos-x64
-            plat-name: macosx_11_0_x86_64
           - os: ubuntu-latest
             slug: linux-x64
             plat-name: manylinux_2_17_x86_64.manylinux2014_x86_64
